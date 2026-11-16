@@ -18,8 +18,8 @@ Pinned slots get a colored background, disabled slots show the Crafter's disable
 ```
 ./gradlew build
 ```
-Jar: `build/libs/pinned_slots-1.1.0+26.3.jar` (ignore the `-sources` jar). Drop it into `mods/`.
-`gradle.properties` pins `org.gradle.java.home` to a local JDK 25; change it to your own JDK 25 path (or remove it if JAVA_HOME is already 25).
+Jar: `build/libs/pinned_slots-1.0.0+26.3.jar` (ignore the `-sources` jar). Drop it into `mods/`.
+Gradle must run on Java 25. Set `JAVA_HOME` to a JDK 25, or put `org.gradle.java.home=/path/to/jdk-25` in your own `~/.gradle/gradle.properties` (the repo contains no personal paths).
 
 **Drag-painting:** hold the key and the mouse button, then drag across slots: every slot you pass gets the same result as the first one (lock, disable or freeze on; or all cleared if the first slot was already set).
 
