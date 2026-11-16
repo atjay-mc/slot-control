@@ -4,7 +4,7 @@
 	"version": "${version}",
 	"name": "Pinned Slots",
 	"description": "Lock slots in chests, barrels, hoppers, droppers, dispensers and shulker boxes so hoppers always leave one reference item behind, or disable them (like a Crafter's disabled slot) so hoppers can neither fill nor drain them. You and copper golems can still add and remove items freely (dropping with Q from a locked slot is refused). Hold Left Alt and left-click to lock, right-click to disable. Locked slots in your own inventory are fully locked.",
-	"authors": ["Atharva"],
+	"authors": ["1atharvad"],
 	"license": "MIT",
 	"icon": "assets/pinned_slots/icon.png",
 	"environment": "*",
