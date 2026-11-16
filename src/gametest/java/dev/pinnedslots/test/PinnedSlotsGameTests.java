@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 
 /**
  * Server-side rule tests for Pinned Slots. States: mode 0 = locked, 1 = disabled, 2 = frozen (see PinStore.toggle).
- * Run with `./gradlew runGametest`. Each test builds a tiny setup in the empty 8x8x8 test structure.
+ * Run with `./gradlew runGameTest`. Each test builds a tiny setup in the empty 8x8x8 test structure.
  */
 public class PinnedSlotsGameTests {
 	private static final BlockPos SOURCE = new BlockPos(1, 3, 1), HOPPER = new BlockPos(1, 2, 1), DEST = new BlockPos(1, 1, 1);
