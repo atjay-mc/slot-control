@@ -11,6 +11,7 @@ import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 
@@ -23,9 +24,14 @@ public class PinnedSlotsPlayerTests {
 
 	private static ItemStack stone(int n) { return new ItemStack(Items.STONE, n); }
 
+	/** A real ServerPlayer for the test level (makeMockServerPlayerInLevel is deprecated for removal). */
+	private static ServerPlayer mockPlayer(GameTestHelper h) {
+		return (ServerPlayer) h.makeMockServerPlayer(GameType.CREATIVE);
+	}
+
 	@GameTest(maxTicks = 20)
 	public void lockedInventorySlotIsFullyLocked(GameTestHelper h) {
-		ServerPlayer p = h.makeMockServerPlayerInLevel();
+		ServerPlayer p = mockPlayer(h);
 		Inventory inv = p.getInventory();
 		AbstractContainerMenu menu = p.inventoryMenu;
 		inv.setItem(9, stone(8));
@@ -51,7 +57,7 @@ public class PinnedSlotsPlayerTests {
 
 	@GameTest(maxTicks = 20)
 	public void swapIntoALockedHotbarSlotIsRefused(GameTestHelper h) {
-		ServerPlayer p = h.makeMockServerPlayerInLevel();
+		ServerPlayer p = mockPlayer(h);
 		Inventory inv = p.getInventory();
 		inv.setItem(9, stone(4));
 		h.assertTrue(PinStore.toggle(inv, 0, 0, 1), "lock hotbar slot 0");
@@ -62,7 +68,7 @@ public class PinnedSlotsPlayerTests {
 
 	@GameTest(maxTicks = 20)
 	public void onlyLockIsAvailableOnTheInventory(GameTestHelper h) {
-		Inventory inv = h.makeMockServerPlayerInLevel().getInventory();
+		Inventory inv = mockPlayer(h).getInventory();
 		h.assertTrue(PinStore.toggle(inv, 9, 0, 1), "lock works on the inventory");
 		h.assertFalse(PinStore.toggle(inv, 10, 1, 1), "disable is not available on the inventory");
 		h.assertFalse(PinStore.toggle(inv, 10, 2, 1), "freeze is not available on the inventory");
@@ -82,7 +88,7 @@ public class PinnedSlotsPlayerTests {
 
 	@GameTest(maxTicks = 20)
 	public void lockedChestSlotIsFreeButQIsRefused(GameTestHelper h) {
-		ServerPlayer p = h.makeMockServerPlayerInLevel();
+		ServerPlayer p = mockPlayer(h);
 		ChestBlockEntity chest = chest(h);
 		ChestMenu menu = open(h, p, chest);
 		chest.setItem(0, stone(5));
@@ -103,7 +109,7 @@ public class PinnedSlotsPlayerTests {
 
 	@GameTest(maxTicks = 20)
 	public void disabledChestSlotRefusesPlayerPlacement(GameTestHelper h) {
-		ServerPlayer p = h.makeMockServerPlayerInLevel();
+		ServerPlayer p = mockPlayer(h);
 		ChestBlockEntity chest = chest(h);
 		ChestMenu menu = open(h, p, chest);
 		h.assertTrue(PinStore.toggle(chest, 0, 1, 1), "disable chest slot 0");
