@@ -2,6 +2,10 @@
 
 What the headless tests (`npm test`) cannot see. Run `npm run client` (Mod Menu is loaded in the dev client), make a creative world and `/give` yourself chests, hoppers, droppers, a Crafter, shulker boxes and hopper minecarts.
 
+**GUI scale 5 is set automatically by `npm run client`** (it writes `guiScale:5` into `run/options.txt`; `npm run client:fresh` also deletes the dev worlds first). It is the narrowest layout, so overlaps show up first. If the window is too small, Minecraft lowers the scale to what fits. Resize the window while a screen is open.
+
+**Test world is always noon, time frozen.** A dev-only data pack (`src/dev`, loaded by `npm run client` / `runServer`, not in the released jar) runs `gamerule advance_time false` and `time set noon` whenever a world loads, so there is no night and no day cycle while testing. Use `/time set midnight` yourself if you need night (it resets to noon on the next world load).
+
 ## Bindings (Options > Controls > Pinned Slots)
 - [ ] Six rows appear: Lock/Disable/Freeze Slot (keys, default Left Alt/Option) and Lock/Disable/Freeze Click (default left, right, middle).
 - [ ] Hold Alt + click a chest slot: locked (gold). Alt + right-click: disabled (Crafter look). Alt + middle-click: frozen (blue).
@@ -21,7 +25,7 @@ What the headless tests (`npm test`) cannot see. Run `npm run client` (Mod Menu 
 - [ ] Two clients on the same chest (LAN): a mark set by one shows for the other.
 
 ## Mod Menu > Pinned Slots
-- [ ] Controls-style background, three rows with ON/OFF switches, two colour fields, Reset, Done. Nothing overlaps at small and large GUI scales and when resizing.
+- [ ] Controls-style background, three rows with ON/OFF switches, two colour fields, Reset, Done. At GUI scale 5 nothing overlaps, no text leaves its row or the panel, and Done stays visible; the same after resizing the window.
 - [ ] Typed colour text survives a window resize; invalid text shows "Invalid (ignored)"; Done saves; reopening shows the saved colours.
 - [ ] Turning a state OFF: it can't be set and existing marks are ignored; ON again restores them.
 - [ ] Connected to another server: the switches are read-only.
