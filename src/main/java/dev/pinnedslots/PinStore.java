@@ -35,11 +35,9 @@ public final class PinStore {
 	public static final AttachmentType<Long> COUNTS = mask("counts");
 
 	private static AttachmentType<Long> mask(String name) {
-		return AttachmentRegistry.<Long>builder()
-			.persistent(Codec.LONG)
-			.copyOnDeath()
-			.initializer(() -> 0L)
-			.buildAndRegister(Identifier.fromNamespaceAndPath(PinnedSlots.MOD_ID, name));
+		// create(id, builder) is the current form of builder().buildAndRegister(id), which is deprecated
+		return AttachmentRegistry.<Long>create(Identifier.fromNamespaceAndPath(PinnedSlots.MOD_ID, name),
+			builder -> builder.persistent(Codec.LONG).copyOnDeath().initializer(() -> 0L));
 	}
 
 	/** Bumped whenever any pin or rule changes; lets the per-tick sync skip players whose menu hasn't changed. */
