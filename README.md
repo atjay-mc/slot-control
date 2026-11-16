@@ -99,3 +99,7 @@ Pins applied from inside Easy Shulker Boxes' item interactions.
 - `config/pinned_slots_rules.json` (`lock`, `disable`, `freeze`: true/false; an older `block` key still works) turns each state on or off; a state that is turned off can't be set and existing marks of it are ignored (kept, so re-enabling restores them). The server's file decides; the Mod Menu screen edits the local one.
 - Removing the mod is safe: pins are Fabric attachments (unknown ones are skipped with a log warning) and shulker pins sit in vanilla `custom_data`; no blocks, items, or registry entries are added. Everything behaves as vanilla afterwards. Re-adding the mod restores pins that were not skipped.
 - [ ] Drag-paint: hold Alt + left-button over several slots: all become locked; start on a locked slot and drag: they all clear. Same with right (disable) and middle (freeze). No item moves when releasing.
+
+## Dev scripts (npm)
+`npm run build` / `test` / `client` / `server` wrap Gradle (`./gradlew build`, `runGametest`, `runClient`, `runServer`). `test` runs the headless game tests in `src/gametest`, no Minecraft account needed.
+Releases: write commits as `feat: ...`, `fix: ...`, `docs: ...` (`feat!:` for a breaking change). `npm run release:dry` shows the next version and changelog; `npm run release` (or `release:patch|minor|major`) bumps `gradle.properties`, updates `CHANGELOG.md`, commits and tags `vX.Y.Z`. Do not add co-author lines to commit messages.

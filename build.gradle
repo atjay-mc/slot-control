@@ -24,6 +24,17 @@ loom {
 	}
 }
 
+// Headless game tests: `./gradlew runGametest` starts a test server, runs the @GameTest methods in src/gametest and exits.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "pinned_slots_test"
+		enableGameTests = true
+		enableClientGameTests = false
+		eula = true
+	}
+}
+
 dependencies {
 	clientCompileOnly("com.terraformersmc:modmenu:21.0.0") { transitive = false }
 	// To change the versions see the gradle.properties file

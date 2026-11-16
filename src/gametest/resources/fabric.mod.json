@@ -1,0 +1,13 @@
+{
+	"schemaVersion": 1,
+	"id": "pinned_slots_test",
+	"version": "1.0.0",
+	"name": "Pinned Slots tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-gametest": ["dev.pinnedslots.test.PinnedSlotsGameTests"]
+	},
+	"depends": {
+		"pinned_slots": "*"
+	}
+}
