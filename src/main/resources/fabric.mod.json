@@ -1,0 +1,29 @@
+{
+	"schemaVersion": 1,
+	"id": "pinned_slots",
+	"version": "${version}",
+	"name": "Pinned Slots",
+	"description": "Lock slots in chests, barrels, hoppers, droppers, dispensers and shulker boxes so hoppers always leave one reference item behind, or disable them (like a Crafter's disabled slot) so hoppers can neither fill nor drain them. You and copper golems can still add and remove items freely (dropping with Q from a locked slot is refused). Hold Left Alt and left-click to lock, right-click to disable. Locked slots in your own inventory are fully locked.",
+	"authors": ["Atharva"],
+	"license": "MIT",
+	"icon": "assets/pinned_slots/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["dev.pinnedslots.PinnedSlots"],
+		"client": ["dev.pinnedslots.client.PinnedSlotsClient"],
+		"modmenu": ["dev.pinnedslots.client.PinnedModMenu"]
+	},
+	"mixins": [
+		"pinned_slots.mixins.json",
+		{
+			"config": "pinned_slots.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": ">=0.165.0"
+	}
+}
