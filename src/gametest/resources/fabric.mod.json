@@ -5,7 +5,12 @@
 	"name": "Pinned Slots tests",
 	"environment": "*",
 	"entrypoints": {
-		"fabric-gametest": ["dev.pinnedslots.test.PinnedSlotsGameTests"]
+		"fabric-gametest": [
+			"dev.pinnedslots.test.PinnedSlotsGameTests",
+			"dev.pinnedslots.test.PinnedSlotsContainerTests",
+			"dev.pinnedslots.test.PinnedSlotsPlayerTests",
+			"dev.pinnedslots.test.PinnedSlotsPersistenceTests"
+		]
 	},
 	"depends": {
 		"pinned_slots": "*"
