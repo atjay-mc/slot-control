@@ -15,7 +15,10 @@
 		"ShulkerBoxBlockMixin",
 		"DispenserSlotMixin",
 		"HopperEjectMixin",
-		"MinecartHopperMixin"
+		"HopperOutputFirstMixin",
+		"MinecartHopperMixin",
+		"CrafterLockMixin",
+		"CrafterReferenceMixin"
 	],
 	"injectors": { "defaultRequire": 1 }
 }

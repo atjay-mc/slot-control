@@ -22,14 +22,15 @@ public class SlotControl implements ModInitializer {
 	public static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
 
 	/** What we last told each player, so we only send on change. */
-	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported) {}
+	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked) {}
 	/** The menu instance and pin version we last evaluated for each player. */
-	private record Seen(AbstractContainerMenu menu, int version) {}
+	private record Seen(AbstractContainerMenu menu, int version, boolean hopperLocked) {}
 	private static final Map<UUID, Seen> SEEN = new HashMap<>();
 	private static final Map<UUID, Sent> LAST_SENT = new HashMap<>();
 
 	@Override
 	public void onInitialize() {
+		net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> SlotCommands.register(dispatcher));
 		PinStore.init(); // register attachment types early (otherwise saved pins are skipped as unknown)
 		PayloadTypeRegistry.serverboundPlay().register(TogglePinPayload.TYPE, TogglePinPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(PinSyncPayload.TYPE, PinSyncPayload.CODEC);
@@ -55,9 +56,12 @@ public class SlotControl implements ModInitializer {
 			int version = PinStore.version();
 			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 				AbstractContainerMenu menu = player.containerMenu;
+				// A redstone-locked hopper holds all its items: the client draws its locked slots like frozen ones (visual only).
+				// Slot 0 of a hopper menu is the hopper itself, so one cheap check per tick covers it.
+				boolean hopperLocked = !menu.slots.isEmpty() && PinStore.hopperLocked(menu.slots.get(0).container);
 				Seen seen = SEEN.get(player.getUUID());
-				if (seen != null && seen.menu() == menu && seen.version() == version) continue;
-				SEEN.put(player.getUUID(), new Seen(menu, version));
+				if (seen != null && seen.menu() == menu && seen.version() == version && seen.hopperLocked() == hopperLocked) continue;
+				SEEN.put(player.getUUID(), new Seen(menu, version, hopperLocked));
 
 				BitSet pins = new BitSet();
 				BitSet blocks = new BitSet();
@@ -79,11 +83,11 @@ public class SlotControl implements ModInitializer {
 				Sent prev = LAST_SENT.get(player.getUUID());
 				boolean same = prev != null
 					? pins.equals(prev.pins()) && blocks.equals(prev.blocks()) && counts.equals(prev.counts())
-						&& supported.equals(prev.supported()) && (empty || prev.containerId() == menu.containerId)
+						&& supported.equals(prev.supported()) && hopperLocked == prev.hopperLocked() && (empty || prev.containerId() == menu.containerId)
 					: empty;
 				if (same) continue;
-				LAST_SENT.put(player.getUUID(), new Sent(menu.containerId, pins, blocks, counts, supported));
-				ServerPlayNetworking.send(player, new PinSyncPayload(menu.containerId, pins, blocks, counts, supported));
+				LAST_SENT.put(player.getUUID(), new Sent(menu.containerId, pins, blocks, counts, supported, hopperLocked));
+				ServerPlayNetworking.send(player, new PinSyncPayload(menu.containerId, pins, blocks, counts, supported, hopperLocked));
 			}
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { LAST_SENT.remove(handler.getPlayer().getUUID()); SEEN.remove(handler.getPlayer().getUUID()); });

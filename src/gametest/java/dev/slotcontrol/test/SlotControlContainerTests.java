@@ -86,16 +86,26 @@ public class SlotControlContainerTests {
 
 	@GameTest(maxTicks = 20)
 	public void dropperRules(GameTestHelper h) {
-		h.setBlock(P, Blocks.DROPPER);
-		checkRules(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
-		h.succeed();
+		try {
+			SlotRules.set(true, true, true, false); // frozen is only available on droppers/dispensers with "Dropper / Dispenser redstone" off
+			h.setBlock(P, Blocks.DROPPER);
+			checkRules(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
+			h.succeed();
+		} finally {
+			SlotRules.set(true, true, true, true);
+		}
 	}
 
 	@GameTest(maxTicks = 20)
 	public void dispenserRules(GameTestHelper h) {
-		h.setBlock(P, Blocks.DISPENSER);
-		checkRules(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
-		h.succeed();
+		try {
+			SlotRules.set(true, true, true, false);
+			h.setBlock(P, Blocks.DISPENSER);
+			checkRules(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
+			h.succeed();
+		} finally {
+			SlotRules.set(true, true, true, true);
+		}
 	}
 
 	@GameTest(maxTicks = 20)
@@ -109,6 +119,26 @@ public class SlotControlContainerTests {
 	public void hopperMinecartRules(GameTestHelper h) {
 		MinecartHopper cart = h.spawn(EntityTypes.HOPPER_MINECART, P);
 		checkRules(h, cart, "hopper minecart");
+		h.succeed();
+	}
+
+	/** The visual hint: a hopper locked by redstone is reported so the client can draw its locked slots like frozen ones. Mechanics stay the same. */
+	@GameTest(maxTicks = 20)
+	public void redstoneLockedHopperIsReportedForTheVisualHint(GameTestHelper h) {
+		h.setBlock(P, Blocks.HOPPER);
+		h.assertFalse(PinStore.hopperLocked(h.getBlockEntity(P, HopperBlockEntity.class)), "a normal hopper is not locked");
+		h.setBlock(P, Blocks.HOPPER.defaultBlockState().setValue(net.minecraft.world.level.block.HopperBlock.ENABLED, false));
+		HopperBlockEntity locked = h.getBlockEntity(P, HopperBlockEntity.class);
+		h.assertTrue(PinStore.hopperLocked(locked), "a hopper with ENABLED=false (powered) is reported as locked");
+		locked.setItem(0, stone(3));
+		h.assertTrue(PinStore.toggle(locked, 0, 0, 1), "locking a slot still works");
+		h.assertTrue(PinStore.isPinnedServer(locked, 0) && !PinStore.isFrozenServer(locked, 0), "the slot stays LOCKED (the frozen look is visual only)");
+		h.setBlock(new BlockPos(3, 2, 1), Blocks.CHEST);
+		h.assertFalse(PinStore.hopperLocked(h.getBlockEntity(new BlockPos(3, 2, 1), ChestBlockEntity.class)), "other containers are never reported as locked hoppers");
+		MinecartHopper cart = h.spawn(EntityTypes.HOPPER_MINECART, new BlockPos(5, 2, 1));
+		h.assertFalse(PinStore.hopperLocked(cart), "an enabled hopper minecart is not locked");
+		cart.setEnabled(false);
+		h.assertTrue(PinStore.hopperLocked(cart), "a hopper minecart that is switched off counts as locked");
 		h.succeed();
 	}
 
@@ -188,6 +218,117 @@ public class SlotControlContainerTests {
 		h.succeed();
 	}
 
+	/** Droppers and dispensers: disabled slots are left out of the comparator reading (15 when all are disabled). */
+	private static void checkDispenserComparator(GameTestHelper h, DispenserBlockEntity d, String name) {
+		int size = d.getContainerSize();
+		for (int i = 0; i < size; i++) h.assertTrue(PinStore.toggle(d, i, 1, 1), name + ": disable slot " + i);
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), 15, name + ": every slot disabled reads 15");
+		h.assertTrue(PinStore.toggle(d, 4, 1, 2), name + ": enable slot 4 again");
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), 0, name + ": all disabled but one empty slot reads 0");
+		d.setItem(4, new ItemStack(Items.STONE, 64));
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), 15, name + ": that slot full reads 15");
+		d.setItem(4, new ItemStack(Items.STONE, 32));
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), net.minecraft.util.Mth.lerpDiscrete(0.5F, 0, 15), name + ": half full uses vanilla's formula");
+		d.setItem(4, new ItemStack(Items.STONE, 1));
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), net.minecraft.util.Mth.lerpDiscrete(1.0F / 64.0F, 0, 15), name + ": one item reads at least 1");
+		// two enabled slots: the reading is spread over those two only
+		h.assertTrue(PinStore.toggle(d, 5, 1, 2), name + ": enable slot 5 as well");
+		d.setItem(4, new ItemStack(Items.STONE, 64));
+		d.setItem(5, ItemStack.EMPTY);
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), net.minecraft.util.Mth.lerpDiscrete(0.5F, 0, 15), name + ": one of two enabled slots full is half");
+		h.succeed();
+	}
+
+	/** Locked slots in droppers/dispensers (switch on): only the items above the reference item count. */
+	private static void checkLockedComparator(GameTestHelper h, DispenserBlockEntity d, String name) {
+		int size = d.getContainerSize();
+		for (int i = 0; i < size; i++) {
+			d.setItem(i, new ItemStack(Items.STONE, 1));
+			h.assertTrue(PinStore.toggle(d, i, 0, 1), name + ": lock slot " + i);
+		}
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d), 0, name + ": only reference items (1 in every locked slot) reads 0");
+		d.setItem(0, new ItemStack(Items.STONE, 33)); // 32 above the reference item
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d),
+			net.minecraft.util.Mth.lerpDiscrete((32.0F / 64.0F) / size, 0, 15), name + ": a locked slot counts its items minus one");
+		// a disabled slot is left out entirely, so the same 32 spread over fewer slots reads higher
+		h.assertTrue(PinStore.toggle(d, 1, 0, 2), name + ": unlock slot 1");
+		d.setItem(1, ItemStack.EMPTY);
+		h.assertTrue(PinStore.toggle(d, 1, 1, 1), name + ": disable slot 1");
+		h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d),
+			net.minecraft.util.Mth.lerpDiscrete((32.0F / 64.0F) / (size - 1), 0, 15), name + ": disabled slot left out of the average");
+		h.succeed();
+	}
+
+	@GameTest(maxTicks = 20)
+	public void dropperComparatorLockedReferenceItemDoesNotCount(GameTestHelper h) {
+		h.setBlock(P, Blocks.DROPPER);
+		checkLockedComparator(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
+	}
+
+	@GameTest(maxTicks = 20)
+	public void dispenserComparatorLockedReferenceItemDoesNotCount(GameTestHelper h) {
+		h.setBlock(P, Blocks.DISPENSER);
+		checkLockedComparator(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
+	}
+
+	@GameTest(maxTicks = 20)
+	public void frozenIsOnlyAvailableOnDroppersWhenDropperRedstoneIsOff(GameTestHelper h) {
+		try {
+			h.setBlock(P, Blocks.DROPPER);
+			DropperBlockEntity d = h.getBlockEntity(P, DropperBlockEntity.class);
+			d.setItem(0, new ItemStack(Items.STONE, 5));
+			h.assertFalse(PinStore.toggle(d, 0, 2, 1), "frozen is refused on a dropper while Dropper / Dispenser redstone is on (default)");
+			h.assertTrue(PinStore.toggle(d, 0, 0, 1), "locked is still allowed");
+			// other containers are not affected
+			h.setBlock(new BlockPos(3, 2, 1), Blocks.CHEST);
+			h.assertTrue(PinStore.toggle(h.getBlockEntity(new BlockPos(3, 2, 1), ChestBlockEntity.class), 0, 2, 1), "frozen still works on a chest");
+			// switch off: frozen becomes available and reads the real contents
+			SlotRules.set(true, true, true, false);
+			h.assertTrue(PinStore.toggle(d, 0, 2, 1), "frozen is available once Dropper / Dispenser redstone is off");
+			h.assertTrue(PinStore.isFrozenServer(d, 0), "and it is stored");
+			int frozenReading = AbstractContainerMenu.getRedstoneSignalFromContainer(d);
+			h.assertTrue(PinStore.toggle(d, 0, 2, 2), "clear it");
+			h.assertValueEqual(frozenReading, AbstractContainerMenu.getRedstoneSignalFromContainer(d), "a frozen slot reads its real contents");
+			// a mark set while the switch was off is inert (kept) once it is turned back on
+			h.assertTrue(PinStore.toggle(d, 0, 2, 1), "freeze again with the switch off");
+			SlotRules.set(true, true, true, true);
+			h.assertFalse(PinStore.isFrozenServer(d, 0), "marks of frozen are ignored on a dropper while the switch is on");
+			SlotRules.set(true, true, true, false);
+			h.assertTrue(PinStore.isFrozenServer(d, 0), "and come back when it is off");
+			h.succeed();
+		} finally {
+			SlotRules.set(true, true, true, true);
+		}
+	}
+
+	@GameTest(maxTicks = 20)
+	public void dropperComparatorSwitchOffCountsDisabledSlotsAsFull(GameTestHelper h) {
+		try {
+			SlotRules.set(true, true, true, false); // the "Dropper / Dispenser redstone" switch in Mod Menu turned off
+			h.setBlock(P, Blocks.DROPPER);
+			DropperBlockEntity d = h.getBlockEntity(P, DropperBlockEntity.class);
+			for (int i = 0; i < d.getContainerSize(); i++) h.assertTrue(PinStore.toggle(d, i, 1, 1), "disable slot " + i);
+			h.assertTrue(PinStore.toggle(d, 4, 1, 2), "enable slot 4 again");
+			h.assertValueEqual(AbstractContainerMenu.getRedstoneSignalFromContainer(d),
+				net.minecraft.util.Mth.lerpDiscrete(8.0F / 9.0F, 0, 15), "with the switch off, the 8 disabled slots count as full (Crafter rule)");
+			h.succeed();
+		} finally {
+			SlotRules.set(true, true, true, true);
+		}
+	}
+
+	@GameTest(maxTicks = 20)
+	public void dropperComparatorIgnoresDisabledSlots(GameTestHelper h) {
+		h.setBlock(P, Blocks.DROPPER);
+		checkDispenserComparator(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
+	}
+
+	@GameTest(maxTicks = 20)
+	public void dispenserComparatorIgnoresDisabledSlots(GameTestHelper h) {
+		h.setBlock(P, Blocks.DISPENSER);
+		checkDispenserComparator(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
+	}
+
 	/** Droppers and dispensers share getRandomSlot: disabled, frozen and the last item of a locked slot are never picked. */
 	private static void checkFiring(GameTestHelper h, net.minecraft.world.level.block.entity.DispenserBlockEntity d, String name) {
 		RandomSource random = RandomSource.create();
@@ -213,13 +354,23 @@ public class SlotControlContainerTests {
 
 	@GameTest(maxTicks = 20)
 	public void dropperFiringRules(GameTestHelper h) {
-		h.setBlock(P, Blocks.DROPPER);
-		checkFiring(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
+		try {
+			SlotRules.set(true, true, true, false); // the firing test freezes a slot, which needs the switch off
+			h.setBlock(P, Blocks.DROPPER);
+			checkFiring(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
+		} finally {
+			SlotRules.set(true, true, true, true);
+		}
 	}
 
 	@GameTest(maxTicks = 20)
 	public void dispenserFiringRules(GameTestHelper h) {
-		h.setBlock(P, Blocks.DISPENSER);
-		checkFiring(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
+		try {
+			SlotRules.set(true, true, true, false);
+			h.setBlock(P, Blocks.DISPENSER);
+			checkFiring(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
+		} finally {
+			SlotRules.set(true, true, true, true);
+		}
 	}
 }

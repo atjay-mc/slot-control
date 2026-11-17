@@ -1,6 +1,5 @@
 package dev.slotcontrol.client.mixin;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.slotcontrol.ClientPinState;
 import dev.slotcontrol.client.SlotConfig;
 import dev.slotcontrol.client.SlotControlClient;
@@ -17,6 +16,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CrafterSlot;
 import net.minecraft.world.inventory.Slot;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -48,7 +48,11 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 	@Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)
 	private void pinned$paintOnDrag(MouseButtonEvent event, double dx, double dy, CallbackInfoReturnable<Boolean> cir) {
 		if (pinned$dragMode < 0) return;
-		if (pinned$buttonReleased()) { // the release never reached us (alt-tab, released outside the window): stop painting
+		// A drag with a different button than the one that started the paint means the release was missed (alt-tab, released
+		// outside the window): stop painting and let vanilla handle this drag. (Minecraft only sends drag events while a
+		// button is held, so there is nothing else to check; MouseHandler.isLeftPressed() & co. are NOT updated while a
+		// screen is open, so they can't be used here.)
+		if (event.button() != pinned$dragButton) {
 			pinned$stopPaint();
 			return;
 		}
@@ -79,17 +83,6 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 	private void pinned$stopPaint() {
 		pinned$dragMode = -1;
 		pinned$dragVisited.clear();
-	}
-
-	/** True if the mouse button that started the paint is no longer held (only left / middle / right are tracked). */
-	private boolean pinned$buttonReleased() {
-		var mouse = Minecraft.getInstance().mouseHandler;
-		return switch (pinned$dragButton) {
-			case InputConstants.MOUSE_BUTTON_LEFT -> !mouse.isLeftPressed();
-			case InputConstants.MOUSE_BUTTON_MIDDLE -> !mouse.isMiddlePressed();
-			case InputConstants.MOUSE_BUTTON_RIGHT -> !mouse.isRightPressed();
-			default -> false;
-		};
 	}
 
 	/**
@@ -146,6 +139,7 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	private void pinned$toggleOnClick(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
 		// Each state's click binding (any mouse button, set in Controls) picks the state while its hold key is down.
+		pinned$stopPaint(); // any new click ends a paint whose release was missed
 		int mode = SlotControlClient.modeFor(a -> a.matchesMouse(event), event.hasAltDown());
 		if (mode >= 0 && pinned$apply(mode, true)) {
 			pinned$dragButton = event.button();
@@ -175,7 +169,7 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 		if (index < 0) return false;
 		int id = Minecraft.getInstance().player.containerMenu.containerId;
 		// Let the input through (vanilla / other mods) unless the server said this slot can hold this state.
-		if (!ClientPinState.isSupported(id, index) || (mode != 0 && hoveredSlot.container instanceof Inventory)) return false;
+		if (!ClientPinState.isSupported(id, index) || (mode != 0 && (hoveredSlot.container instanceof Inventory || hoveredSlot instanceof CrafterSlot))) return false; // those only have locked slots
 		boolean wasOn = mode == 0 ? ClientPinState.isPinned(id, index)
 			: mode == 1 ? ClientPinState.isBlocked(id, index) : ClientPinState.isFrozen(id, index);
 		if (mode == 1 && !wasOn && hoveredSlot.hasItem()) return true; // a slot holding items can't be blocked: swallow the click, send nothing
@@ -200,7 +194,9 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 		} else if (ClientPinState.isFrozen(id, index)) {
 			graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, SlotConfig.frozenColor());
 		} else if (ClientPinState.isPinned(id, index)) {
-			graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, SlotConfig.color());
+			// A hopper locked by redstone holds every item like a frozen slot does: show its locked slots in the frozen colour (visual only).
+			int color = ClientPinState.isHopperLocked(id) ? SlotConfig.frozenColor() : SlotConfig.color();
+			graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color);
 		}
 	}
 }

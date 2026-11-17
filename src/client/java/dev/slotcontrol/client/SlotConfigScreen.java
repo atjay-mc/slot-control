@@ -1,11 +1,15 @@
 package dev.slotcontrol.client;
 
+import dev.slotcontrol.ContainerKind;
 import dev.slotcontrol.SlotRules;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -13,27 +17,37 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
 /**
- * Settings screen (opened from Mod Menu): a short guide to the slot states with a sample of each, per-state ON/OFF
- * switches and the two slot colors. Text is word-wrapped, rows grow with their text, and the page uses the dark
- * menu background with a header and footer band like Mod Menu's own screens.
+ * Settings screen (opened from Mod Menu), one page with four sections: Slots (the three slot states with a sample, and a
+ * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind) and Hopper (locked slots output first).
+ * Text is word-wrapped and rows grow with their text. The middle of the page scrolls with the mouse wheel when it does
+ * not fit (small windows, large GUI scales), between a header and a Done footer like the vanilla Controls screen.
  */
 public class SlotConfigScreen extends Screen {
 	private static final Identifier DISABLED_SPRITE = Identifier.withDefaultNamespace("container/crafter/disabled_slot");
 	private static final Identifier LIST_BACKGROUND = Identifier.withDefaultNamespace("textures/gui/menu_list_background.png");
 	private static final Identifier INWORLD_LIST_BACKGROUND = Identifier.withDefaultNamespace("textures/gui/inworld_menu_list_background.png");
-	private static final int LABEL = 0xFFFFFFFF, DETAIL = 0xFFB0B0B0, GOOD = 0xFF55FF55, BAD = 0xFFFF5555;
-	private static final int LINE = 10, HEADER = 32, FOOTER = 36, BUTTON_H = 20, SWITCH_W = 44, ROW_GAP = 6;
-	private static final String[] STATES = {"lock", "block", "freeze"};
+	private static final int LABEL = 0xFFFFFFFF, DETAIL = 0xFFB0B0B0, GOOD = 0xFF55FF55, BAD = 0xFFFF5555, SECTION = 0xFFFFD060;
+	private static final int LINE = 10, HEADER = 32, FOOTER = 36, BUTTON_H = 20, SWITCH_W = 52, ROW_GAP = 6, SECTION_H = 18, SCROLL_STEP = 14;
+	private static final String[] STATES = {"lock", "block", "freeze"}; // the three slot states
+	private static final ContainerKind[] KINDS = ContainerKind.values();
 
 	private final Screen parent;
+	private Button done, reset;
 	private EditBox lockedBox, frozenBox;
-	/** Which states are enabled: locked, blocked, frozen. Saved on close. */
-	private final boolean[] on = {SlotRules.lock(), SlotRules.block(), SlotRules.freeze()};
+	private String lockedValue = SlotConfig.hex(), frozenValue = SlotConfig.frozenHex(); // typed colours, kept across resizes
+	/** The switches, [container kind][locked, disabled, frozen, comparator rule]. Saved on close. */
+	private final boolean[][] on = SlotRules.snapshot();
 	/** In a world on someone else's server the rule switches belong to that server: shown read-only. */
 	private boolean remote;
 	private int x, w;                          // content column
-	private final int[] rowY = new int[3];     // top of each state row
-	private int notesTop, colorsTop;
+	private final int[] rowY = new int[3];     // top of each state row, in content coordinates (scroll 0)
+	private int hopperHeadY, hopperRowY, hintY, slotsHeadY, notesTop, slotsTableY, redstoneHeadY, redstoneRowY, redstoneInfoY, redstoneTableY, appearanceHeadY;
+
+	// Scrolling: widgets in the middle are not rendered by Screen but by us, clipped to the band between header and footer.
+	private final List<AbstractWidget> scrolled = new ArrayList<>();
+	private final List<Integer> baseY = new ArrayList<>();
+	private double scroll;
+	private int maxScroll;
 
 	public SlotConfigScreen(Screen parent) {
 		super(Component.translatable("slot_control.config.title"));
@@ -46,58 +60,147 @@ public class SlotConfigScreen extends Screen {
 		w = Math.min(width - 32, 440);
 		x = (width - w) / 2;
 
-		// Vertical layout, top to bottom. Each block's height comes from its wrapped text, so nothing can overlap.
-		int y = HEADER + 12;
-		int textW = textWidth(); // text column: right of the sample slot, left of the ON/OFF switch
+		// init() runs again on a window resize: keep what was typed in the colour boxes.
+		if (lockedBox != null) { lockedValue = lockedBox.getValue(); frozenValue = frozenBox.getValue(); }
+		scrolled.clear();
+		baseY.clear();
+
+		// Vertical layout, top to bottom, in content coordinates. Each block's height comes from its wrapped text.
+		int y = HEADER + 10;
+
+		// --- Slots
+		slotsHeadY = y;
+		y += SECTION_H;
+		int textW = textWidth(); // text column: right of the sample slot
 		for (int i = 0; i < 3; i++) {
 			rowY[i] = y;
 			int descLines = font.split(Component.translatable("slot_control.config." + STATES[i] + ".desc"), textW).size();
-			int rowH = Math.max(BUTTON_H, 12 + descLines * LINE); // name line + wrapped description
-			y += rowH + ROW_GAP + 4;
+			y += Math.max(18, 12 + descLines * LINE) + ROW_GAP + 4;
 		}
 		notesTop = y;
-		y += font.split(Component.translatable("slot_control.config.clear"), w).size() * LINE + 14;
-		colorsTop = y;
-
-		for (int i = 0; i < 3; i++) {
-			final int mode = i;
-			Button toggle = addRenderableWidget(Button.builder(stateLabel(mode), b -> {
-				on[mode] = !on[mode];
-				b.setMessage(stateLabel(mode));
-			}).bounds(x + w - SWITCH_W, rowY[i], SWITCH_W, BUTTON_H).build());
-			toggle.active = !remote; // read-only on a remote server
+		y += font.split(Component.translatable("slot_control.config.clear"), w).size() * LINE + 8;
+		slotsTableY = y; // column captions, then one row per container kind with a switch for each slot state
+		y += 14;
+		for (int k = 0; k < KINDS.length; k++) {
+			for (int sw = 0; sw < 3; sw++) {
+				if (KINDS[k].supportsState(sw)) toggle(k, sw, sw, 3, y);
+			}
+			y += BUTTON_H + 4;
 		}
+		y += 10;
 
-		// Each color is one row: label | hex box | swatch | validity.
-		// init() runs again on window resize: keep what was typed (the boxes from the previous run still hold it).
-		String lockedText = lockedBox != null ? lockedBox.getValue() : SlotConfig.hex();
-		String frozenText = frozenBox != null ? frozenBox.getValue() : SlotConfig.frozenHex();
-		lockedBox = colorBox(colorsTop, lockedText, "slot_control.config.color.lock");
-		frozenBox = colorBox(colorsTop + BUTTON_H + ROW_GAP, frozenText, "slot_control.config.color.freeze");
-		int resetY = colorsTop + 2 * (BUTTON_H + ROW_GAP) + 4;
-		addRenderableWidget(Button.builder(Component.translatable("slot_control.config.reset"), b -> {
+		// --- Appearance
+		appearanceHeadY = y;
+		y += SECTION_H;
+		lockedBox = colorBox(y, lockedValue, "slot_control.config.color.lock");
+		frozenBox = colorBox(y + BUTTON_H + ROW_GAP, frozenValue, "slot_control.config.color.freeze");
+		hintY = y + 2 * BUTTON_H + ROW_GAP + 4; // under the second colour box
+		y = hintY + font.split(Component.translatable("slot_control.config.hint"), w).size() * LINE + 14;
+
+		// --- Redstone
+		redstoneHeadY = y;
+		y += SECTION_H;
+		redstoneRowY = y;
+		y += 12 + font.split(Component.translatable("slot_control.config.comparator.desc"), w).size() * LINE + 6;
+		redstoneInfoY = y;
+		y += (font.split(Component.translatable("slot_control.config.redstone.on"), w).size()
+			+ font.split(Component.translatable("slot_control.config.redstone.off"), w).size()) * LINE + 6 + 8;
+		redstoneTableY = y;
+		for (int k = 0; k < KINDS.length; k++) {
+			if (!KINDS[k].hasComparatorRule()) continue;
+			toggle(k, SlotRules.REDSTONE, 0, 1, y);
+			y += BUTTON_H + 4;
+		}
+		y += 10;
+
+		// --- Hopper (the "locked slots output first" switch)
+		hopperHeadY = y;
+		y += SECTION_H;
+		hopperRowY = y;
+		toggle(ContainerKind.HOPPER.ordinal(), SlotRules.OUTPUT, 0, 1, y);
+		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.output.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
+
+		maxScroll = Math.max(0, y - (height - FOOTER));
+		scroll = Math.min(scroll, maxScroll);
+		applyScroll();
+
+		// Footer: Reset all (the colours and, unless the rules belong to a remote server, every switch) next to Done.
+		int footerY = height - FOOTER + (FOOTER - BUTTON_H) / 2;
+		reset = addRenderableWidget(Button.builder(Component.translatable("slot_control.config.reset"), b -> {
 			lockedBox.setValue(SlotConfig.DEFAULT);
 			frozenBox.setValue(SlotConfig.DEFAULT_FROZEN);
-		}).bounds(x, resetY, 80, BUTTON_H).build());
-		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
-			.bounds(width / 2 - 100, height - FOOTER + (FOOTER - BUTTON_H) / 2, 200, BUTTON_H).build());
+			if (!remote) {
+				boolean[][] defaults = SlotRules.defaultValues();
+				for (int k = 0; k < on.length; k++) System.arraycopy(defaults[k], 0, on[k], 0, on[k].length);
+			}
+			rebuildWidgets(); // redraw the switches; the colour boxes keep the values set above
+		}).bounds(width / 2 - 102, footerY, 100, BUTTON_H).build());
+		done = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
+			.bounds(width / 2 + 2, footerY, 100, BUTTON_H).build());
 	}
 
-	private EditBox colorBox(int by, String value, String labelKey) {
-		EditBox box = new EditBox(font, x + 130, by, 100, BUTTON_H, Component.translatable(labelKey));
+	/** Register a widget of the scrolling middle: it gets input from Screen but is rendered by us (clipped). */
+	private <T extends AbstractWidget> T addScrolled(T widget) {
+		addWidget(widget);
+		scrolled.add(widget);
+		baseY.add(widget.getY());
+		return widget;
+	}
+
+	/** An ON/OFF switch for one container kind, in column col of cols (right-aligned); read-only on a remote server. */
+	private void toggle(int kind, int sw, int col, int cols, int contentY) {
+		Button button = addScrolled(Button.builder(stateLabel(kind, sw), b -> {
+			on[kind][sw] = !on[kind][sw];
+			b.setMessage(stateLabel(kind, sw));
+		}).bounds(columnX(col, cols), contentY, SWITCH_W, BUTTON_H).build());
+		button.active = !remote;
+	}
+
+	private int columnX(int col, int cols) {
+		return x + w - (cols - col) * (SWITCH_W + 4) + 4;
+	}
+
+	private EditBox colorBox(int contentY, String value, String labelKey) {
+		EditBox box = new EditBox(font, x + 130, contentY, 100, BUTTON_H, Component.translatable(labelKey));
 		box.setMaxLength(9);
 		box.setValue(value);
-		addRenderableWidget(box);
-		return box;
+		return addScrolled(box);
 	}
 
-	/** Text column width: right of the sample slot, left of the ON/OFF switch. */
+	private void applyScroll() {
+		for (int i = 0; i < scrolled.size(); i++) scrolled.get(i).setY(baseY.get(i) - (int) scroll);
+	}
+
+	private int sy(int contentY) {
+		return contentY - (int) scroll;
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (maxScroll <= 0) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+		scroll = Math.max(0, Math.min(maxScroll, scroll - scrollY * SCROLL_STEP));
+		applyScroll();
+		return true;
+	}
+
+	/** Clicks over the header and the footer must not reach widgets scrolled underneath them. */
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (event.y() < HEADER || event.y() > height - FOOTER) return done.mouseClicked(event, doubleClick) || reset.mouseClicked(event, doubleClick);
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	/** Text column width of a state row: right of the sample slot. */
 	private int textWidth() {
-		return w - 26 - SWITCH_W - 8;
+		return w - 26;
 	}
 
-	private Component stateLabel(int mode) {
-		return Component.translatable(on[mode] ? "slot_control.config.on" : "slot_control.config.off");
+	private Component stateLabel(int kind, int sw) {
+		return Component.translatable(on[kind][sw] ? "slot_control.config.on" : "slot_control.config.off");
+	}
+
+	private Component kindName(ContainerKind kind) {
+		return Component.translatable("slot_control.config.container." + kind.id);
 	}
 
 	/** Draws word-wrapped text inside the column; returns the y below it. */
@@ -110,8 +213,16 @@ public class SlotConfigScreen extends Screen {
 		return ty;
 	}
 
+	/** Section title with a thin rule under it. */
+	private void section(GuiGraphicsExtractor g, String key, int contentY) {
+		int y = sy(contentY);
+		g.text(font, Component.translatable("slot_control.config.section." + key), x, y, SECTION);
+		g.fill(x, y + 11, x + w, y + 12, 0x60FFFFFF);
+	}
+
 	/** One guide row: a sample slot on the left, the name and a wrapped description beside it. */
-	private void row(GuiGraphicsExtractor g, int y, int state) {
+	private void row(GuiGraphicsExtractor g, int contentY, int state) {
+		int y = sy(contentY);
 		g.fill(x, y, x + 18, y + 18, 0xFF8B8B8B); // slot background
 		g.fill(x + 1, y + 1, x + 17, y + 17, 0xFF373737);
 		if (state == 0) g.fill(x + 1, y + 1, x + 17, y + 17, SlotConfig.color());
@@ -149,14 +260,59 @@ public class SlotConfigScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-		super.extractRenderState(g, mouseX, mouseY, a);
+		super.extractRenderState(g, mouseX, mouseY, a); // background, the Done button
 
-		g.centeredText(font, title, width / 2, (HEADER - 8) / 2, LABEL);
+		// The scrolling middle, clipped to the band between the header and the footer.
+		g.enableScissor(0, HEADER, width, height - FOOTER);
+		section(g, "slots", slotsHeadY);
 		for (int i = 0; i < 3; i++) row(g, rowY[i], i);
-		wrapped(g, Component.translatable("slot_control.config.clear"), x, notesTop, w, DETAIL);
+		wrapped(g, Component.translatable("slot_control.config.clear"), x, sy(notesTop), w, DETAIL);
+		for (int sw = 0; sw < 3; sw++) { // column captions of the table
+			Component caption = Component.translatable("slot_control.config." + STATES[sw] + ".name");
+			g.text(font, caption, columnX(sw, 3) + (SWITCH_W - font.width(caption)) / 2, sy(slotsTableY), LABEL);
+		}
+		int tableRow = slotsTableY + 14;
+		for (ContainerKind kind : KINDS) {
+			g.text(font, kindName(kind), x, sy(tableRow) + 6, LABEL);
+			for (int sw = 1; sw < 3; sw++) { // the player inventory only has locked slots
+				if (!kind.supportsState(sw)) g.text(font, "-", columnX(sw, 3) + SWITCH_W / 2 - 2, sy(tableRow) + 6, DETAIL);
+			}
+			tableRow += BUTTON_H + 4;
+		}
+
+		section(g, "redstone", redstoneHeadY);
+		g.text(font, Component.translatable("slot_control.config.comparator.name"), x, sy(redstoneRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.comparator.desc"), x, sy(redstoneRowY) + 12, w, DETAIL);
+		int infoY = wrapped(g, Component.translatable("slot_control.config.redstone.on"), x, sy(redstoneInfoY), w, GOOD);
+		wrapped(g, Component.translatable("slot_control.config.redstone.off"), x, infoY + 6, w, DETAIL);
+		int redstoneRow = redstoneTableY;
+		for (ContainerKind kind : KINDS) {
+			if (!kind.hasComparatorRule()) continue;
+			g.text(font, kindName(kind), x, sy(redstoneRow) + 6, LABEL);
+			redstoneRow += BUTTON_H + 4;
+		}
+
+		section(g, "hopper", hopperHeadY);
+		g.text(font, Component.translatable("slot_control.config.output.name"), x, sy(hopperRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.output.desc"), x, sy(hopperRowY) + 12, w - SWITCH_W - 8, DETAIL);
+
+		section(g, "appearance", appearanceHeadY);
 		colorField(g, lockedBox, "slot_control.config.color.lock");
 		colorField(g, frozenBox, "slot_control.config.color.freeze");
-		wrapped(g, Component.translatable("slot_control.config.hint"), x + 90, frozenBox.getY() + BUTTON_H + ROW_GAP + 10, w - 90, DETAIL);
+		wrapped(g, Component.translatable("slot_control.config.hint"), x, sy(hintY), w, DETAIL);
+
+		for (AbstractWidget widget : scrolled) widget.extractRenderState(g, mouseX, mouseY, a);
+
+		if (maxScroll > 0) { // scrollbar
+			int track = height - FOOTER - HEADER;
+			int bar = Math.max(16, track * track / (track + maxScroll));
+			int barY = HEADER + (int) ((track - bar) * (scroll / maxScroll));
+			g.fill(width - 6, HEADER, width - 3, height - FOOTER, 0x40000000);
+			g.fill(width - 6, barY, width - 3, barY + bar, 0xFF909090);
+		}
+		g.disableScissor();
+
+		g.centeredText(font, title, width / 2, (HEADER - 8) / 2, LABEL);
 	}
 
 	@Override
@@ -166,7 +322,7 @@ public class SlotConfigScreen extends Screen {
 
 	@Override
 	public void removed() {
-		if (!remote) SlotRules.set(on[0], on[1], on[2]); // on a remote server these are the server's to set
+		if (!remote) SlotRules.apply(on); // on a remote server these are the server's to set
 		SlotConfig.set(lockedBox.getValue(), frozenBox.getValue()); // saved on Done or Esc; invalid text is ignored
 	}
 }

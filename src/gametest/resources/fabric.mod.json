@@ -8,6 +8,7 @@
 		"fabric-gametest": [
 			"dev.slotcontrol.test.SlotControlGameTests",
 			"dev.slotcontrol.test.SlotControlContainerTests",
+			"dev.slotcontrol.test.SlotControlRulesTests",
 			"dev.slotcontrol.test.SlotControlPlayerTests",
 			"dev.slotcontrol.test.SlotControlPersistenceTests"
 		]

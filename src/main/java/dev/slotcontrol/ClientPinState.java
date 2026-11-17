@@ -9,20 +9,22 @@ public final class ClientPinState {
 	private static BitSet blocks = new BitSet();
 	private static BitSet counts = new BitSet();
 	private static BitSet supported = new BitSet();
+	private static boolean hopperLocked;
 
 	private ClientPinState() {}
 
-	public static void set(int id, BitSet lockedSlots, BitSet blockedSlots, BitSet frozenSlots, BitSet pinnableSlots) {
+	public static void set(int id, BitSet lockedSlots, BitSet blockedSlots, BitSet frozenSlots, BitSet pinnableSlots, boolean lockedHopper) {
 		containerId = id;
 		pins = lockedSlots;
 		blocks = blockedSlots;
 		counts = frozenSlots;
 		supported = pinnableSlots;
+		hopperLocked = lockedHopper;
 	}
 
 	/** Reset (disconnect / join): nothing from a previous world or server may linger. */
 	public static void clear() {
-		set(-1, new BitSet(), new BitSet(), new BitSet(), new BitSet());
+		set(-1, new BitSet(), new BitSet(), new BitSet(), new BitSet(), false);
 	}
 
 	/** True if the server says this menu slot can be pinned (chest, barrel, ..., player inventory). */
@@ -33,6 +35,11 @@ public final class ClientPinState {
 	/** True if the synced state has no marked slots at all (lets per-frame drawing exit early). */
 	public static boolean none() {
 		return pins.isEmpty() && blocks.isEmpty() && counts.isEmpty();
+	}
+
+	/** True if the open menu is a hopper locked by redstone: its locked slots are drawn in the frozen colour (visual only). */
+	public static boolean isHopperLocked(int menuContainerId) {
+		return menuContainerId == containerId && hopperLocked;
 	}
 
 	public static boolean isPinned(int menuContainerId, int menuSlotIndex) {

@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
@@ -54,7 +55,53 @@ public final class PinStore {
 		if (idx >= 64) return false;
 		return c instanceof CompoundContainer || c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity
 			|| c instanceof HopperBlockEntity || c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity
-			|| c instanceof MinecartHopper;
+			|| c instanceof CrafterBlockEntity || c instanceof MinecartHopper;
+	}
+
+	/**
+	 * FROZEN is not available on a kind of container while its comparator rule ("redstone") is on (disabled slots and a
+	 * locked slot's reference item are what shape the comparator signal there). Turn the rule off to use frozen slots
+	 * on it; marks set earlier are kept but inert while the rule is on.
+	 */
+	private static boolean frozenUnavailable(Object holder) {
+		return SlotRules.comparator(ContainerKind.of(holder));
+	}
+
+	/** True for a hopper (block or minecart) that is locked by redstone and so holds all its items. Used for a visual hint only. */
+	public static boolean hopperLocked(Container c) {
+		if (c instanceof HopperBlockEntity h) return !h.getBlockState().getValue(net.minecraft.world.level.block.HopperBlock.ENABLED);
+		if (c instanceof MinecartHopper m) return !m.isEnabled();
+		return false;
+	}
+
+	/**
+	 * Hopper rule "locked slots output first": a hopper that faces a container and could put this item into it keeps the
+	 * surplus of its locked slot for that output, so a hopper pulling from it (e.g. one below) must not take it.
+	 * If the output can't take the item (full, refuses, or nothing there) this is false and vanilla's draining applies.
+	 * {@code puller} is the container asking; when it IS the output the move is the same one, so it is allowed.
+	 */
+	public static boolean lockedOutputWins(Container holder, int slot, ItemStack stack, Container puller) {
+		if (!(holder instanceof HopperBlockEntity hopper) || !SlotRules.hopperOutputFirst() || !isPinnedHolder(hopper, slot)) return false;
+		net.minecraft.world.level.Level level = hopper.getLevel();
+		if (level == null) return false;
+		net.minecraft.core.Direction facing = hopper.getBlockState().getValue(net.minecraft.world.level.block.HopperBlock.FACING);
+		Container target = HopperBlockEntity.getContainerAt(level, hopper.getBlockPos().relative(facing));
+		if (target == null || target == puller) return false;
+		return acceptsItem(target, stack, facing.getOpposite());
+	}
+
+	/** Could a hopper insert this item (at least one) into {@code target} from {@code side}? Mirrors vanilla's checks, without moving anything. */
+	private static boolean acceptsItem(Container target, ItemStack stack, net.minecraft.core.Direction side) {
+		net.minecraft.world.WorldlyContainer worldly = target instanceof net.minecraft.world.WorldlyContainer w ? w : null;
+		int[] slots = worldly != null ? worldly.getSlotsForFace(side) : java.util.stream.IntStream.range(0, target.getContainerSize()).toArray();
+		for (int i : slots) {
+			if (!target.canPlaceItem(i, stack) || (worldly != null && !worldly.canPlaceItemThroughFace(i, stack, side))) continue;
+			ItemStack current = target.getItem(i);
+			if (current.isEmpty()) return true;
+			if (current.getCount() < current.getMaxStackSize() && current.getCount() < target.getMaxStackSize()
+				&& ItemStack.isSameItemSameComponents(current, stack)) return true;
+		}
+		return false;
 	}
 
 	/** Called from mod init so the attachment types are registered before any world data is loaded. */
@@ -75,7 +122,7 @@ public final class PinStore {
 		}
 		// Chest (incl. trapped), barrel, hopper, dispenser, dropper (extends dispenser) and shulker box.
 		boolean supported = c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity || c instanceof HopperBlockEntity
-			|| c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity;
+			|| c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity || c instanceof CrafterBlockEntity;
 		if (supported && idx >= 0 && idx < 64) {
 			return new Owner((BlockEntity) c, idx);
 		}
@@ -96,26 +143,27 @@ public final class PinStore {
 	 * which would otherwise resolve the owner once per slot.
 	 */
 	public static long mask(Container c, int kind) {
-		if (!SlotRules.enabled(kind)) return 0L;
 		if (c instanceof CompoundContainer cc) {
 			CompoundAccess a = (CompoundAccess) cc;
 			Container first = a.pinned$first();
 			return mask(first, kind) | (mask(a.pinned$second(), kind) << first.getContainerSize());
 		}
 		Owner o = resolve(c, 0); // the owner is the same for every slot of a simple container
-		return o == null ? 0L : o.target.getAttachedOrElse(kind == 0 ? PINS : kind == 1 ? BLOCKS : COUNTS, 0L);
+		if (o == null || !SlotRules.enabled(ContainerKind.of(o.target), kind)) return 0L;
+		if (kind == 2 && frozenUnavailable(o.target)) return 0L;
+		return o.target.getAttachedOrElse(kind == 0 ? PINS : kind == 1 ? BLOCKS : COUNTS, 0L);
 	}
 
 	/** Authoritative (server-side) LOCKED lookup. Safe to call for any container. */
 	public static boolean isPinnedServer(Container c, int idx) {
 		Owner o = resolve(c, idx);
-		return o != null && SlotRules.lock() && bit(o.target, PINS, o.bit);
+		return o != null && SlotRules.enabled(ContainerKind.of(o.target), 0) && bit(o.target, PINS, o.bit);
 	}
 
 	/** Authoritative (server-side) BLOCKED lookup. */
 	public static boolean isBlockedServer(Container c, int idx) {
 		Owner o = resolve(c, idx);
-		return o != null && SlotRules.block() && bit(o.target, BLOCKS, o.bit);
+		return o != null && SlotRules.enabled(ContainerKind.of(o.target), 1) && bit(o.target, BLOCKS, o.bit);
 	}
 
 	/** Side-aware LOCKED lookup for code that runs on both client and server (menus, inventory). */
@@ -151,7 +199,7 @@ public final class PinStore {
 	/** Authoritative (server-side) FROZEN lookup. */
 	public static boolean isFrozenServer(Container c, int idx) {
 		Owner o = resolve(c, idx);
-		return o != null && SlotRules.freeze() && bit(o.target, COUNTS, o.bit);
+		return o != null && SlotRules.enabled(ContainerKind.of(o.target), 2) && !frozenUnavailable(o.target) && bit(o.target, COUNTS, o.bit);
 	}
 
 	/**
@@ -168,7 +216,8 @@ public final class PinStore {
 		boolean wasOn = (ownMask & bit) != 0;
 		boolean turnOn = value == 0 ? !wasOn : value == 1; // 0 toggle, 1 set on, 2 set off
 		if (turnOn == wasOn) return true; // already in the wanted state (drag over a slot that is already set)
-		if (turnOn && !SlotRules.enabled(mode)) return false; // state disabled in the config (clearing is always allowed)
+		if (turnOn && !SlotRules.enabled(ContainerKind.of(o.target), mode)) return false; // state turned off for this kind of container (clearing is always allowed)
+		if (turnOn && mode == 2 && frozenUnavailable(o.target)) return false; // not while this kind's comparator rule is on
 		if (turnOn && mode == 1 && !c.getItem(idx).isEmpty()) return false; // only an empty slot can be blocked (locking/freezing a filled one is fine)
 		o.target.setAttached(own, turnOn ? ownMask | bit : ownMask & ~bit);
 		if (turnOn) {
@@ -190,15 +239,15 @@ public final class PinStore {
 
 	/** Block-entity-direct checks (used by the hopper-facing mixin). */
 	public static boolean isPinnedHolder(Object holder, int idx) {
-		return idx >= 0 && idx < 64 && SlotRules.lock() && holder instanceof AttachmentTarget t && bit(t, PINS, idx);
+		return idx >= 0 && idx < 64 && SlotRules.enabled(ContainerKind.of(holder), 0) && holder instanceof AttachmentTarget t && bit(t, PINS, idx);
 	}
 
 	public static boolean isBlockedHolder(Object holder, int idx) {
-		return idx >= 0 && idx < 64 && SlotRules.block() && holder instanceof AttachmentTarget t && bit(t, BLOCKS, idx);
+		return idx >= 0 && idx < 64 && SlotRules.enabled(ContainerKind.of(holder), 1) && holder instanceof AttachmentTarget t && bit(t, BLOCKS, idx);
 	}
 
 	public static boolean isFrozenHolder(Object holder, int idx) {
-		return idx >= 0 && idx < 64 && SlotRules.freeze() && holder instanceof AttachmentTarget t && bit(t, COUNTS, idx);
+		return idx >= 0 && idx < 64 && SlotRules.enabled(ContainerKind.of(holder), 2) && !frozenUnavailable(holder) && holder instanceof AttachmentTarget t && bit(t, COUNTS, idx);
 	}
 
 	/** Hopper-facing rule for taking from a slot (shared by block entities and the hopper minecart). */

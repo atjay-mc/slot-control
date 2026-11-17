@@ -39,7 +39,7 @@ public class SlotControlClient implements ClientModInitializer {
 			KeyMappingHelper.registerKeyMapping(ACTION[i]);
 		}
 		ClientPlayNetworking.registerGlobalReceiver(PinSyncPayload.TYPE,
-			(payload, context) -> ClientPinState.set(payload.containerId(), payload.pins(), payload.blocks(), payload.counts(), payload.supported()));
+			(payload, context) -> ClientPinState.set(payload.containerId(), payload.pins(), payload.blocks(), payload.counts(), payload.supported(), payload.hopperLocked()));
 	}
 
 	/** Is the state's hold key down (or not needed because it is unbound)? Reads the key directly: KeyMapping.isDown() isn't updated while a screen is open. */
