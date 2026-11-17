@@ -16,6 +16,7 @@
 		"DispenserSlotMixin",
 		"HopperEjectMixin",
 		"HopperOutputFirstMixin",
+		"HopperFillMixin",
 		"MinecartHopperMixin",
 		"CrafterLockMixin",
 		"CrafterReferenceMixin",
