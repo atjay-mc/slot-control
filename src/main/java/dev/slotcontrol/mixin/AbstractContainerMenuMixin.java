@@ -4,17 +4,25 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.slotcontrol.PinStore;
 import net.minecraft.core.NonNullList;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
 /**
- * Shift-click, Q and F (offhand swap) on a pinned player-inventory slot do nothing: the item is locked in place.
- * Runs on client and server (the client uses the synced pin set) so there is no visual desync.
+ * A marked slot can only be emptied by a deliberate click (pick the stack up); every other way of taking items out is
+ * restricted. Runs on client and server (the client uses the synced marks) so there is no visual desync.
+ *  - LOCKED, in your own inventory (hotbar, inventory, armor, offhand) or in a container: shift-click and Ctrl+Q move or throw
+ *    everything above the last item (one item always stays), Q drops one item while more than one is left, number-key swaps are
+ *    refused since they take the whole stack, and a click picks the stack up. In your own inventory F (offhand swap) is
+ *    allowed and the lock moves with the item to/from the offhand slot; on a container slot F is refused.
+ *  - A container, FROZEN: shift-click, Q and swaps take nothing.
+ * Double-click "collect all" skips locked slots (own inventory included) and frozen container slots (SlotMixin checks PinStore.collecting()).
  */
 @Mixin(AbstractContainerMenu.class)
 public abstract class AbstractContainerMenuMixin {
@@ -26,14 +34,50 @@ public abstract class AbstractContainerMenuMixin {
 		// Number-key swaps (buttons 0-8) also move items: the clicked slot's item goes to a hotbar slot and back.
 		if (input == ContainerInput.SWAP && button >= 0 && button < 9
 			&& PinStore.isPlayerLocked(player, player.getInventory(), button)) return; // that hotbar slot is locked
-		boolean leaves = input == ContainerInput.QUICK_MOVE || input == ContainerInput.THROW
-			|| (input == ContainerInput.SWAP && (button == 40 || (button >= 0 && button < 9)));
-		if (leaves && slotIndex >= 0 && slotIndex < slots.size()) {
+		// F (offhand swap) on a slot of your own inventory, armor and offhand included: allowed, and the lock travels with the
+		// item (the two slots exchange their marks).
+		if (input == ContainerInput.SWAP && button == 40 && slotIndex >= 0 && slotIndex < slots.size()
+			&& slots.get(slotIndex).container instanceof Inventory inventory
+			&& slots.get(slotIndex).getContainerSlot() != PinStore.OFFHAND_SLOT) {
+			int idx = slots.get(slotIndex).getContainerSlot();
+			original.call(slotIndex, button, input, player);
+			if (!player.level().isClientSide()) PinStore.swapLocks(inventory, idx, PinStore.OFFHAND_SLOT);
+			return;
+		}
+		// F on a container slot would also take the item out of a locked offhand
+		if (input == ContainerInput.SWAP && button == 40 && PinStore.isPlayerLocked(player, player.getInventory(), PinStore.OFFHAND_SLOT)) return;
+		boolean swap = input == ContainerInput.SWAP && (button == 40 || (button >= 0 && button < 9));
+		boolean takesOut = input == ContainerInput.QUICK_MOVE || input == ContainerInput.THROW || swap;
+		if (takesOut && slotIndex >= 0 && slotIndex < slots.size()) {
 			Slot slot = slots.get(slotIndex);
-			if (slot.hasItem() && PinStore.isPlayerLocked(player, slot.container, slot.getContainerSlot())) return;
-			// Q (throw) is also refused on locked slots in any container, not just the player's inventory.
-			if (input == ContainerInput.THROW && slot.hasItem()
-				&& PinStore.isPinned(player, slot.container, slot.getContainerSlot())) return;
+			if (slot.hasItem()) {
+				int idx = slot.getContainerSlot();
+				if (PinStore.isFrozen(player, slot.container, idx)) return;            // frozen: nothing leaves
+				if (PinStore.isPinned(player, slot.container, idx)) {                  // locked (own inventory or a container): the last item stays
+					if (swap || slot.getItem().getCount() <= 1) return;
+					boolean wholeStack = input == ContainerInput.QUICK_MOVE || (input == ContainerInput.THROW && button != 0);
+					if (wholeStack) {
+						ItemStack kept = slot.remove(1); // set one item aside, run the click on the rest, put it back
+						try {
+							original.call(slotIndex, button, input, player);
+						} finally {
+							ItemStack now = slot.getItem();
+							if (now.isEmpty()) slot.set(kept);
+							else { now.grow(1); slot.setChanged(); }
+						}
+						return;
+					}
+				}
+			}
+		}
+		if (input == ContainerInput.PICKUP_ALL) {
+			PinStore.setCollecting(true);
+			try {
+				original.call(slotIndex, button, input, player);
+			} finally {
+				PinStore.setCollecting(false);
+			}
+			return;
 		}
 		original.call(slotIndex, button, input, player);
 	}

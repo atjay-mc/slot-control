@@ -10,16 +10,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** F (offhand swap, no screen open): blocked while the selected hotbar slot is pinned. */
+/** F (offhand swap, no screen open) is allowed, and the lock travels with the item: the selected slot and the offhand slot exchange their marks. */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerGamePacketListenerImplMixin {
 	@Shadow public ServerPlayer player;
 
-	@Inject(method = "handlePlayerAction", at = @At("HEAD"), cancellable = true)
-	private void pinned$blockOffhandSwap(ServerboundPlayerActionPacket packet, CallbackInfo ci) {
-		if (packet.getAction() == ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND
-			&& PinStore.isPinnedServer(player.getInventory(), player.getInventory().getSelectedSlot())) {
-			ci.cancel();
+	// RETURN, not TAIL: vanilla handles the offhand swap in a branch that returns early, which TAIL would miss
+	@Inject(method = "handlePlayerAction", at = @At("RETURN"))
+	private void pinned$offhandSwapMovesTheLock(ServerboundPlayerActionPacket packet, CallbackInfo ci) {
+		if (packet.getAction() == ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND && !player.isSpectator()) {
+			PinStore.swapLocks(player.getInventory(), player.getInventory().getSelectedSlot(), PinStore.OFFHAND_SLOT);
 		}
 	}
 }

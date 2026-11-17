@@ -20,7 +20,8 @@
 		"MinecartHopperMixin",
 		"CrafterLockMixin",
 		"CrafterReferenceMixin",
-		"ShelfLockMixin"
+		"ShelfLockMixin",
+		"EquippableLockMixin"
 	],
 	"injectors": { "defaultRequire": 1 }
 }

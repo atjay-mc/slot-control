@@ -10,15 +10,29 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
-/** Q (drop key, no screen open): a pinned selected slot drops nothing. */
+/**
+ * Q (drop key, no screen open) on a locked selected slot: one item is dropped while more than one is left, Ctrl+Q drops all but
+ * the last item, and the last item can't be dropped (one item always stays).
+ */
 @Mixin(Inventory.class)
 public abstract class InventoryMixin {
 	@Shadow @Final public Player player;
 	@Shadow private int selected;
 
 	@WrapMethod(method = "removeFromSelected")
-	private ItemStack pinned$noDrop(boolean all, Operation<ItemStack> original) {
-		if (PinStore.isPinned(player, (Inventory) (Object) this, selected)) return ItemStack.EMPTY;
-		return original.call(all);
+	private ItemStack pinned$keepLastItem(boolean all, Operation<ItemStack> original) {
+		Inventory self = (Inventory) (Object) this;
+		if (!PinStore.isPinned(player, self, selected)) return original.call(all);
+		ItemStack stack = self.getItem(selected);
+		if (stack.getCount() <= 1) return ItemStack.EMPTY;
+		if (!all) return original.call(false); // one item, and more than one is left
+		ItemStack kept = stack.split(1); // set one item aside, drop the rest, put the one back
+		try {
+			return original.call(true);
+		} finally {
+			ItemStack now = self.getItem(selected);
+			if (now.isEmpty()) self.setItem(selected, kept);
+			else now.grow(1);
+		}
 	}
 }

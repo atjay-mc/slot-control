@@ -9,7 +9,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * A pinned slot in the PLAYER INVENTORY can't be picked up from at all (click, drag-out, swap, double-click collect).
+ * A deliberate click can always pick a stack up, locked or not. What is refused is the automatic collection: a double-click
+ * "collect all" skips locked slots of your own inventory and locked and frozen slots of other containers. (Shift-click, Q and
+ * swaps are handled in AbstractContainerMenuMixin.)
  * Menus ask Slot.mayPickup before removing anything. Runs on client and server for no visual desync.
  */
 @Mixin(Slot.class)
@@ -19,7 +21,10 @@ public abstract class SlotMixin {
 		Slot self = (Slot) (Object) this;
 		// Only slots of the player's real open menu (creative item-picker slots are wrappers with unrelated indices).
 		var slots = player.containerMenu.slots;
-		if (self.index >= 0 && self.index < slots.size() && slots.get(self.index) == self
-			&& PinStore.isPlayerLocked(player, self.container, self.getContainerSlot())) cir.setReturnValue(false);
+		if (self.index >= 0 && self.index < slots.size() && slots.get(self.index) == self) {
+			// double-click "collect all": locked slots (own inventory included) and frozen container slots are not collected from
+			if (PinStore.collecting() && (PinStore.isPinned(player, self.container, self.getContainerSlot())
+				|| PinStore.isFrozen(player, self.container, self.getContainerSlot()))) cir.setReturnValue(false);
+		}
 	}
 }
