@@ -17,8 +17,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
 /**
- * Settings screen (opened from Mod Menu), one page with four sections: Slots (the three slot states with a sample, and a
- * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind) and Hopper (locked slots output first).
+ * Settings screen (opened from Mod Menu), one page with seven sections: Slots (the three slot states with a sample, and a
+ * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind) Hopper (locked slots output first), Filling (unfinished stacks first), Inventory (locked slots keep their last item) and Shelf (locks travel with powered shelf swaps).
  * Text is word-wrapped and rows grow with their text. The middle of the page scrolls with the mouse wheel when it does
  * not fit (small windows, large GUI scales), between a header and a Done footer like the vanilla Controls screen.
  */
@@ -41,7 +41,7 @@ public class SlotConfigScreen extends Screen {
 	private boolean remote;
 	private int x, w;                          // content column
 	private final int[] rowY = new int[3];     // top of each state row, in content coordinates (scroll 0)
-	private int hopperHeadY, hopperRowY, hintY, slotsHeadY, notesTop, slotsTableY, redstoneHeadY, redstoneRowY, redstoneInfoY, redstoneTableY, appearanceHeadY;
+	private int keepHeadY, keepRowY, fillHeadY, fillRowY, shelfHeadY, shelfRowY, hopperHeadY, hopperRowY, hintY, slotsHeadY, notesTop, slotsTableY, redstoneHeadY, redstoneRowY, redstoneInfoY, redstoneTableY, appearanceHeadY;
 
 	// Scrolling: widgets in the middle are not rendered by Screen but by us, clipped to the band between header and footer.
 	private final List<AbstractWidget> scrolled = new ArrayList<>();
@@ -82,6 +82,7 @@ public class SlotConfigScreen extends Screen {
 		slotsTableY = y; // column captions, then one row per container kind with a switch for each slot state
 		y += 14;
 		for (int k = 0; k < KINDS.length; k++) {
+			if (!KINDS[k].hasAnyState()) continue; // shelves have their own section below
 			for (int sw = 0; sw < 3; sw++) {
 				if (KINDS[k].supportsState(sw)) toggle(k, sw, sw, 3, y);
 			}
@@ -119,6 +120,27 @@ public class SlotConfigScreen extends Screen {
 		hopperRowY = y;
 		toggle(ContainerKind.HOPPER.ordinal(), SlotRules.OUTPUT, 0, 1, y);
 		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.output.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
+
+		// --- Filling (the "fill unfinished stacks first" switch, one per kind of container)
+		fillHeadY = y;
+		y += SECTION_H;
+		fillRowY = y;
+		toggle(ContainerKind.CONTAINERS.ordinal(), SlotRules.STACK, 0, 1, y);
+		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.fill.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
+
+		// --- Inventory (the "locked slots keep their last item" switch)
+		keepHeadY = y;
+		y += SECTION_H;
+		keepRowY = y;
+		toggle(ContainerKind.PLAYER.ordinal(), SlotRules.KEEP, 0, 1, y);
+		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.keep.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
+
+		// --- Shelf (the "locks travel with powered shelf swaps" switch)
+		shelfHeadY = y;
+		y += SECTION_H;
+		shelfRowY = y;
+		toggle(ContainerKind.SHELF.ordinal(), SlotRules.SWAP, 0, 1, y);
+		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.swap.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
 
 		maxScroll = Math.max(0, y - (height - FOOTER));
 		scroll = Math.min(scroll, maxScroll);
@@ -273,6 +295,7 @@ public class SlotConfigScreen extends Screen {
 		}
 		int tableRow = slotsTableY + 14;
 		for (ContainerKind kind : KINDS) {
+			if (!kind.hasAnyState()) continue;
 			g.text(font, kindName(kind), x, sy(tableRow) + 6, LABEL);
 			for (int sw = 1; sw < 3; sw++) { // the player inventory only has locked slots
 				if (!kind.supportsState(sw)) g.text(font, "-", columnX(sw, 3) + SWITCH_W / 2 - 2, sy(tableRow) + 6, DETAIL);
@@ -295,6 +318,18 @@ public class SlotConfigScreen extends Screen {
 		section(g, "hopper", hopperHeadY);
 		g.text(font, Component.translatable("slot_control.config.output.name"), x, sy(hopperRowY) + 1, LABEL);
 		wrapped(g, Component.translatable("slot_control.config.output.desc"), x, sy(hopperRowY) + 12, w - SWITCH_W - 8, DETAIL);
+
+		section(g, "fill", fillHeadY);
+		g.text(font, Component.translatable("slot_control.config.fill.name"), x, sy(fillRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.fill.desc"), x, sy(fillRowY) + 12, w - SWITCH_W - 8, DETAIL);
+
+		section(g, "inventory", keepHeadY);
+		g.text(font, Component.translatable("slot_control.config.keep.name"), x, sy(keepRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.keep.desc"), x, sy(keepRowY) + 12, w - SWITCH_W - 8, DETAIL);
+
+		section(g, "shelf", shelfHeadY);
+		g.text(font, Component.translatable("slot_control.config.swap.name"), x, sy(shelfRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.swap.desc"), x, sy(shelfRowY) + 12, w - SWITCH_W - 8, DETAIL);
 
 		section(g, "appearance", appearanceHeadY);
 		colorField(g, lockedBox, "slot_control.config.color.lock");

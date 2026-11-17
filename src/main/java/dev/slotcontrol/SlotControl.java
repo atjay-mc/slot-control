@@ -24,7 +24,7 @@ public class SlotControl implements ModInitializer {
 	/** What we last told each player, so we only send on change. */
 	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked) {}
 	/** The menu instance and pin version we last evaluated for each player. */
-	private record Seen(AbstractContainerMenu menu, int version, boolean hopperLocked) {}
+	private record Seen(AbstractContainerMenu menu, int version, boolean hopperLocked, boolean creative) {}
 	private static final Map<UUID, Seen> SEEN = new HashMap<>();
 	private static final Map<UUID, Sent> LAST_SENT = new HashMap<>();
 
@@ -33,6 +33,8 @@ public class SlotControl implements ModInitializer {
 		net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> SlotCommands.register(dispatcher));
 		PinStore.init(); // register attachment types early (otherwise saved pins are skipped as unknown)
 		PayloadTypeRegistry.serverboundPlay().register(TogglePinPayload.TYPE, TogglePinPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(dev.slotcontrol.net.RefillPayload.TYPE, dev.slotcontrol.net.RefillPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(dev.slotcontrol.net.RefillPayload.TYPE, (payload, context) -> PinStore.refillSelected(context.player()));
 		PayloadTypeRegistry.clientboundPlay().register(PinSyncPayload.TYPE, PinSyncPayload.CODEC);
 
 		// Toggle request: validate against the menu the player really has open.
@@ -59,9 +61,11 @@ public class SlotControl implements ModInitializer {
 				// A redstone-locked hopper holds all its items: the client draws its locked slots like frozen ones (visual only).
 				// Slot 0 of a hopper menu is the hopper itself, so one cheap check per tick covers it.
 				boolean hopperLocked = !menu.slots.isEmpty() && PinStore.hopperLocked(menu.slots.get(0).container);
+				// Creative mode hides the locks on the player's own inventory (kept, shown again in survival): a game mode switch resyncs.
+				boolean creative = player.isCreative();
 				Seen seen = SEEN.get(player.getUUID());
-				if (seen != null && seen.menu() == menu && seen.version() == version && seen.hopperLocked() == hopperLocked) continue;
-				SEEN.put(player.getUUID(), new Seen(menu, version, hopperLocked));
+				if (seen != null && seen.menu() == menu && seen.version() == version && seen.hopperLocked() == hopperLocked && seen.creative() == creative) continue;
+				SEEN.put(player.getUUID(), new Seen(menu, version, hopperLocked, creative));
 
 				BitSet pins = new BitSet();
 				BitSet blocks = new BitSet();

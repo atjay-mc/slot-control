@@ -51,7 +51,7 @@ public final class PinStore {
 	/** Cheap type check (no attachment lookups): can this slot hold a pin state at all? */
 	public static boolean supports(Container c, int idx) {
 		if (idx < 0) return false;
-		if (c instanceof Inventory) return idx < 36;
+		if (c instanceof Inventory inv) return idx < LOCKABLE_INVENTORY_SLOTS && !inv.player.isCreative(); // creative: no locks on your own inventory
 		if (idx >= 64) return false;
 		return c instanceof CompoundContainer || c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity
 			|| c instanceof HopperBlockEntity || c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity
@@ -104,6 +104,93 @@ public final class PinStore {
 		return false;
 	}
 
+	/**
+	 * Lock marks on a shelf's slots (bit = shelf slot). They exist only while the shelf is powered and the "swap" rule is on:
+	 * they ride along when a powered shelf swaps items with the hotbar, and are removed when it is depowered, broken or the
+	 * rule is turned off. Reading them is inert (a shelf has no menu and no hopper rules here).
+	 */
+	public static boolean shelfLock(net.minecraft.world.level.block.entity.ShelfBlockEntity shelf, int slot) {
+		return slot >= 0 && slot < 64 && (shelf.getAttachedOrElse(PINS, 0L) >>> slot & 1L) != 0;
+	}
+
+	public static void setShelfLock(net.minecraft.world.level.block.entity.ShelfBlockEntity shelf, int slot, boolean on) {
+		long mask = shelf.getAttachedOrElse(PINS, 0L);
+		long next = on ? mask | (1L << slot) : mask & ~(1L << slot);
+		if (next == mask) return;
+		if (next == 0L) shelf.removeAttached(PINS);
+		else shelf.setAttached(PINS, next);
+		shelf.setChanged();
+	}
+
+	/** Forget every lock mark of a shelf. */
+	public static void clearShelfLocks(net.minecraft.world.level.block.entity.ShelfBlockEntity shelf) {
+		if (shelf.getAttachedOrElse(PINS, 0L) != 0L) {
+			shelf.removeAttached(PINS);
+			shelf.setChanged();
+		}
+	}
+
+	/**
+	 * Rule "keep": the item in this hand is the last one of a locked, stackable stack, so placing or using it is refused (one item
+	 * always stays). Tools and other unstackable items are never affected.
+	 */
+	public static boolean keepsLastItem(Player player, net.minecraft.world.InteractionHand hand, ItemStack stack) {
+		if (!SlotRules.keepLastItem() || stack.getCount() > 1 || stack.getMaxStackSize() <= 1) return false;
+		Inventory inventory = player.getInventory();
+		int slot = hand == net.minecraft.world.InteractionHand.MAIN_HAND ? inventory.getSelectedSlot() : OFFHAND_SLOT;
+		return isPinned(player, inventory, slot);
+	}
+
+	/**
+	 * Middle-click refill (rule "keep"): the selected hotbar slot is locked and down to its one last item: top it up from the main
+	 * inventory (slots 9-35) with the same item, up to a full stack. A locked source slot gives up everything but its last item.
+	 */
+	public static void refillSelected(Player player) {
+		Inventory inventory = player.getInventory();
+		int selected = inventory.getSelectedSlot();
+		ItemStack target = inventory.getItem(selected);
+		if (!SlotRules.keepLastItem() || target.getCount() != 1 || target.getMaxStackSize() <= 1 || !isPinnedServer(inventory, selected)) return;
+		int missing = target.getMaxStackSize() - target.getCount();
+		for (int i = Inventory.SELECTION_SIZE; i < Inventory.INVENTORY_SIZE && missing > 0; i++) {
+			ItemStack source = inventory.getItem(i);
+			if (source.isEmpty() || !ItemStack.isSameItemSameComponents(source, target)) continue;
+			int available = isPinnedServer(inventory, i) ? source.getCount() - 1 : source.getCount();
+			int moved = Math.min(missing, available);
+			if (moved <= 0) continue;
+			source.shrink(moved);
+			target.grow(moved);
+			missing -= moved;
+		}
+		inventory.setChanged();
+		if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) serverPlayer.inventoryMenu.broadcastChanges();
+	}
+
+	/** Inventory slots that can be locked: 0-35 (hotbar and main inventory), 36-39 (armor, feet to head) and 40 (offhand). */
+	public static final int LOCKABLE_INVENTORY_SLOTS = 41;
+	public static final int OFFHAND_SLOT = 40;
+
+	/** Exchange the lock marks of two inventory slots (the lock travels with the item when the two items swap places). Server side. */
+	public static void swapLocks(Inventory inventory, int a, int b) {
+		boolean lockedA = isPinnedServer(inventory, a);
+		boolean lockedB = isPinnedServer(inventory, b);
+		if (lockedA == lockedB) return;
+		setPlayerLock(inventory, a, lockedB);
+		setPlayerLock(inventory, b, lockedA);
+	}
+
+	/** Set or clear the lock of one slot of a player's inventory (used when a shelf swap moves a mark onto the hotbar). */
+	public static void setPlayerLock(Inventory inventory, int slot, boolean on) {
+		toggle(inventory, slot, 0, on ? 1 : 2);
+	}
+
+	/**
+	 * A player in creative mode has no inventory locks: they are neither shown nor enforced nor changeable there. The marks are
+	 * kept, so they come back when the player is in survival or adventure again. (Not configurable.)
+	 */
+	private static boolean inactive(Object target) {
+		return target instanceof Player player && player.isCreative();
+	}
+
 	/** Called from mod init so the attachment types are registered before any world data is loaded. */
 	public static void init() {}
 
@@ -113,7 +200,7 @@ public final class PinStore {
 	private static Owner resolve(Container c, int idx) {
 		if (c instanceof Inventory inv) {
 			// Hotbar + main inventory only (armor/offhand are not pinnable).
-			return idx >= 0 && idx < 36 ? new Owner(inv.player, idx) : null;
+			return idx >= 0 && idx < LOCKABLE_INVENTORY_SLOTS ? new Owner(inv.player, idx) : null;
 		}
 		if (c instanceof CompoundContainer cc) { // double chest: two block entities
 			CompoundAccess a = (CompoundAccess) cc;
@@ -149,7 +236,7 @@ public final class PinStore {
 			return mask(first, kind) | (mask(a.pinned$second(), kind) << first.getContainerSize());
 		}
 		Owner o = resolve(c, 0); // the owner is the same for every slot of a simple container
-		if (o == null || !SlotRules.enabled(ContainerKind.of(o.target), kind)) return 0L;
+		if (o == null || inactive(o.target) || !SlotRules.enabled(ContainerKind.of(o.target), kind)) return 0L;
 		if (kind == 2 && frozenUnavailable(o.target)) return 0L;
 		return o.target.getAttachedOrElse(kind == 0 ? PINS : kind == 1 ? BLOCKS : COUNTS, 0L);
 	}
@@ -157,7 +244,7 @@ public final class PinStore {
 	/** Authoritative (server-side) LOCKED lookup. Safe to call for any container. */
 	public static boolean isPinnedServer(Container c, int idx) {
 		Owner o = resolve(c, idx);
-		return o != null && SlotRules.enabled(ContainerKind.of(o.target), 0) && bit(o.target, PINS, o.bit);
+		return o != null && !inactive(o.target) && SlotRules.enabled(ContainerKind.of(o.target), 0) && bit(o.target, PINS, o.bit);
 	}
 
 	/** Authoritative (server-side) BLOCKED lookup. */
@@ -168,24 +255,40 @@ public final class PinStore {
 
 	/** Side-aware LOCKED lookup for code that runs on both client and server (menus, inventory). */
 	public static boolean isPinned(Player player, Container c, int idx) {
+		return sideAware(player, c, idx, false);
+	}
+
+	/** Side-aware FROZEN lookup, like isPinned. */
+	public static boolean isFrozen(Player player, Container c, int idx) {
+		return sideAware(player, c, idx, true);
+	}
+
+	private static boolean sideAware(Player player, Container c, int idx, boolean frozen) {
 		if (!player.level().isClientSide()) {
-			return isPinnedServer(c, idx);
+			return frozen ? isFrozenServer(c, idx) : isPinnedServer(c, idx);
 		}
 		// Creative item picker: it swaps in its own menu (id 0, not the inventory menu) whose slot numbers
 		// don't match the server's, so we can't use the synced set.
 		if (player.containerMenu.containerId == 0 && player.containerMenu != player.inventoryMenu) return false;
+		int id = player.containerMenu.containerId;
 		// Fast path (in-game hotbar HUD, no screen open): the player's own menu, slot numbers are fixed.
 		if (c instanceof Inventory && player.containerMenu == player.inventoryMenu && idx >= 0 && idx < 36) {
-			return ClientPinState.isPinned(player.containerMenu.containerId, idx < 9 ? 36 + idx : idx);
+			int menuSlot = idx < 9 ? 36 + idx : idx;
+			return frozen ? ClientPinState.isFrozen(id, menuSlot) : ClientPinState.isPinned(id, menuSlot);
 		}
 		// Client: use the pin set the server synced for the currently open menu.
 		for (Slot s : player.containerMenu.slots) {
 			if (s.container == c && s.getContainerSlot() == idx) {
-				return ClientPinState.isPinned(player.containerMenu.containerId, s.index);
+				return frozen ? ClientPinState.isFrozen(id, s.index) : ClientPinState.isPinned(id, s.index);
 			}
 		}
 		return false;
 	}
+
+	/** True while a double-click "collect all" runs on this thread: it must not take from locked or frozen container slots. */
+	private static final ThreadLocal<Boolean> COLLECTING = ThreadLocal.withInitial(() -> false);
+	public static boolean collecting() { return COLLECTING.get(); }
+	public static void setCollecting(boolean on) { COLLECTING.set(on); }
 
 	/**
 	 * Locks on the player's own inventory fully lock the slot against the player (shift-click, Q, F, pickup).
@@ -208,7 +311,7 @@ public final class PinStore {
 	 */
 	public static boolean toggle(Container c, int idx, int mode, int value) {
 		Owner o = resolve(c, idx);
-		if (o == null || mode < 0 || mode > 2 || (mode != 0 && o.target instanceof Player)) return false;
+		if (o == null || mode < 0 || mode > 2 || (mode != 0 && o.target instanceof Player) || inactive(o.target)) return false;
 		AttachmentType<?>[] types = {PINS, BLOCKS, COUNTS};
 		long bit = 1L << o.bit;
 		@SuppressWarnings("unchecked") AttachmentType<Long> own = (AttachmentType<Long>) types[mode];
@@ -229,6 +332,7 @@ public final class PinStore {
 		}
 		markDirty();
 		if (o.target instanceof BlockEntity be) be.setChanged();
+		if (o.target instanceof Player) return true; // a player's slot: nothing to wake up, and armor/offhand writes have side effects
 		// Re-set the slot to itself: Lithium's hoppers cache "nothing to transfer" until the
 		// inventory changes, so this wakes them up after the rules changed.
 		ItemStack stack = c.getItem(idx);

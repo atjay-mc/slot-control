@@ -21,8 +21,8 @@ import net.fabricmc.loader.api.FabricLoader;
  */
 public final class SlotRules {
 	/** Switch indexes: the first three are also the slot states (0 = locked, 1 = disabled, 2 = frozen). */
-	public static final int LOCK = 0, DISABLE = 1, FREEZE = 2, REDSTONE = 3, OUTPUT = 4;
-	public static final String[] NAMES = {"lock", "disable", "freeze", "redstone", "output"};
+	public static final int LOCK = 0, DISABLE = 1, FREEZE = 2, REDSTONE = 3, OUTPUT = 4, SWAP = 5, STACK = 6, KEEP = 7;
+	public static final String[] NAMES = {"lock", "disable", "freeze", "redstone", "output", "swap", "stack", "keep"};
 
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("slot_control_rules.json");
 	private static volatile boolean[][] rules = defaults(); // [kind][switch]; replaced as a whole, never edited in place
@@ -41,6 +41,7 @@ public final class SlotRules {
 			r[k.ordinal()][FREEZE] = k.supportsState(FREEZE);
 			r[k.ordinal()][REDSTONE] = k == ContainerKind.DROPPER || k == ContainerKind.DISPENSER || k == ContainerKind.CRAFTER;
 			r[k.ordinal()][OUTPUT] = false; // hoppers: locked slots output first is opt-in
+			r[k.ordinal()][STACK] = k.hasStackRule(); // fill unfinished stacks first: on by default
 		}
 		return r;
 	}
@@ -54,6 +55,27 @@ public final class SlotRules {
 	public static boolean enabled(ContainerKind kind, int mode) {
 		if (kind == null) return true;
 		return kind.supportsState(mode) && rules[kind.ordinal()][mode];
+	}
+
+	/**
+	 * Your own inventory: the last item of a locked slot (stackable items only) can't be placed or used (default off), so one
+	 * item always stays as a reference. Single tools and weapons are not affected.
+	 */
+	public static boolean keepLastItem() {
+		return rules[ContainerKind.PLAYER.ordinal()][KEEP];
+	}
+
+	/**
+	 * Hoppers and droppers put an item into an unfinished stack of the same item before an empty slot (default on). One switch
+	 * for every container with slots except the crafter; it is stored under "containers".
+	 */
+	public static boolean fillStacksFirst() {
+		return rules[ContainerKind.CONTAINERS.ordinal()][STACK];
+	}
+
+	/** Shelves: locks travel with items through powered shelf swaps (default off: locked hotbar slots are left alone). */
+	public static boolean shelfLocksTravel() {
+		return rules[ContainerKind.SHELF.ordinal()][SWAP];
 	}
 
 	/** Hoppers: a hopper with locked slots sends the surplus of those slots to the container it faces first (default off). */
