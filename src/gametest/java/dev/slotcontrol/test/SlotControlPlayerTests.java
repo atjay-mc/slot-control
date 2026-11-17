@@ -26,32 +26,148 @@ public class SlotControlPlayerTests {
 
 	/** A real ServerPlayer for the test level (makeMockServerPlayerInLevel is deprecated for removal). */
 	private static ServerPlayer mockPlayer(GameTestHelper h) {
-		return (ServerPlayer) h.makeMockServerPlayer(GameType.CREATIVE);
+		return (ServerPlayer) h.makeMockServerPlayer(GameType.SURVIVAL); // locks on your own inventory don't exist in creative
 	}
 
 	@GameTest(maxTicks = 20)
-	public void lockedInventorySlotIsFullyLocked(GameTestHelper h) {
+	public void lockedInventorySlotKeepsItsLastItem(GameTestHelper h) {
 		ServerPlayer p = mockPlayer(h);
 		Inventory inv = p.getInventory();
 		AbstractContainerMenu menu = p.inventoryMenu;
 		inv.setItem(9, stone(8));
 		h.assertTrue(PinStore.toggle(inv, 9, 0, 1), "lock inventory slot 9");
 
-		menu.clicked(9, 0, ContainerInput.QUICK_MOVE, p);
-		h.assertValueEqual(inv.getItem(9).getCount(), 8, "shift-click must not move a locked slot");
 		menu.clicked(9, 0, ContainerInput.THROW, p);
-		h.assertValueEqual(inv.getItem(9).getCount(), 8, "Q must not drop from a locked slot");
-		menu.clicked(9, 40, ContainerInput.SWAP, p);
-		h.assertTrue(inv.getItem(9).getCount() == 8 && p.getOffhandItem().isEmpty(), "F (offhand swap) must not move a locked slot");
+		h.assertValueEqual(inv.getItem(9).getCount(), 7, "Q drops one item while more than one is left");
+		menu.clicked(9, 1, ContainerInput.QUICK_MOVE, p);
+		h.assertValueEqual(inv.getItem(9).getCount(), 1, "shift-click moves everything but the last item (to the hotbar)");
+		int hotbar = 0;
+		for (int i = 0; i < 9; i++) hotbar += inv.getItem(i).getCount();
+		h.assertValueEqual(hotbar, 6, "and that is where the surplus went");
+		menu.clicked(9, 0, ContainerInput.QUICK_MOVE, p);
+		menu.clicked(9, 0, ContainerInput.THROW, p);
+		menu.clicked(9, 1, ContainerInput.THROW, p);
+		h.assertValueEqual(inv.getItem(9).getCount(), 1, "the last item can't be shift-clicked or thrown");
+		int hotbarSlot0 = inv.getItem(0).getCount();
 		menu.clicked(9, 0, ContainerInput.SWAP, p);
-		h.assertTrue(inv.getItem(9).getCount() == 8 && inv.getItem(0).isEmpty(), "number-key swap must not move a locked slot");
+		h.assertTrue(inv.getItem(9).getCount() == 1 && inv.getItem(0).getCount() == hotbarSlot0, "number-key swap must not move a locked slot");
 		menu.clicked(9, 0, ContainerInput.PICKUP, p);
-		h.assertTrue(menu.getCarried().isEmpty() && inv.getItem(9).getCount() == 8, "a locked slot can't be picked up");
+		h.assertTrue(menu.getCarried().getCount() == 1 && inv.getItem(9).isEmpty(), "a click picks the last item up");
+		menu.clicked(9, 0, ContainerInput.PICKUP, p);
+		h.assertTrue(menu.getCarried().isEmpty() && inv.getItem(9).getCount() == 1, "and puts it back");
 
-		// control: once unlocked, the same shift-click moves the stack
+		// Ctrl+Q throws everything above the last item
+		inv.setItem(9, stone(5));
+		menu.clicked(9, 1, ContainerInput.THROW, p);
+		h.assertValueEqual(inv.getItem(9).getCount(), 1, "Ctrl+Q throws all but the last item");
+
+		// control: once unlocked, the same shift-click moves the whole stack
+		inv.setItem(9, stone(4));
 		h.assertTrue(PinStore.toggle(inv, 9, 0, 2), "unlock");
 		menu.clicked(9, 0, ContainerInput.QUICK_MOVE, p);
 		h.assertTrue(inv.getItem(9).isEmpty(), "an unlocked slot moves normally");
+		h.succeed();
+	}
+
+	/** F (offhand swap) is allowed on locked slots and the lock travels with the item. */
+	@GameTest(maxTicks = 20)
+	public void offhandSwapMovesTheLockWithTheItem(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		Inventory inv = p.getInventory();
+		AbstractContainerMenu menu = p.inventoryMenu;
+		h.assertTrue(PinStore.supports(inv, 40) && PinStore.supports(inv, 36) && PinStore.supports(inv, 39), "armor and offhand can be locked");
+		h.assertFalse(PinStore.supports(inv, 41), "but not the body armor and saddle slots");
+		inv.setItem(9, stone(1));
+		h.assertTrue(PinStore.toggle(inv, 9, 0, 1), "lock inventory slot 9");
+		menu.clicked(9, 40, ContainerInput.SWAP, p);
+		h.assertTrue(p.getOffhandItem().getCount() == 1 && inv.getItem(9).isEmpty(), "F moves the locked item to the offhand");
+		h.assertTrue(PinStore.isPinnedServer(inv, 40), "and the lock went with it");
+		h.assertFalse(PinStore.isPinnedServer(inv, 9), "the slot it left is no longer locked");
+		menu.clicked(45, 0, ContainerInput.QUICK_MOVE, p); // menu slot 45 is the offhand slot
+		h.assertValueEqual(p.getOffhandItem().getCount(), 1, "the last item of a locked offhand can't be shift-clicked out");
+		menu.clicked(9, 40, ContainerInput.SWAP, p);
+		h.assertTrue(inv.getItem(9).getCount() == 1 && p.getOffhandItem().isEmpty(), "F swaps it back (the empty slot takes it)");
+		h.assertTrue(PinStore.isPinnedServer(inv, 9) && !PinStore.isPinnedServer(inv, 40), "and the lock is back in slot 9");
+		h.succeed();
+	}
+
+	/** Rule "keep" (off by default): the last item of a locked stackable stack can't be placed or used. */
+	@GameTest(maxTicks = 20)
+	public void keepRuleStopsUsingTheLastItemOfALockedStack(GameTestHelper h) {
+		try {
+			ServerPlayer p = mockPlayer(h);
+			Inventory inv = p.getInventory();
+			inv.setSelectedSlot(2);
+			inv.setItem(2, stone(1));
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 1), "lock the selected slot");
+			net.minecraft.world.InteractionHand hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+			h.assertFalse(dev.slotcontrol.SlotRules.keepLastItem(), "off by default");
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) != net.minecraft.world.InteractionResult.FAIL, "rule off: use isn't refused");
+			dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.KEEP, true);
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) == net.minecraft.world.InteractionResult.FAIL, "rule on: the last item of a locked stack can't be used");
+			inv.setItem(2, stone(2));
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) != net.minecraft.world.InteractionResult.FAIL, "with two left, one can be used");
+			inv.setItem(2, new ItemStack(Items.IRON_PICKAXE));
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) != net.minecraft.world.InteractionResult.FAIL, "a single tool is never affected");
+			inv.setItem(2, stone(1));
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 2), "unlock");
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) != net.minecraft.world.InteractionResult.FAIL, "an unlocked slot is not affected");
+			h.succeed();
+		} finally {
+			dev.slotcontrol.SlotRules.reset();
+		}
+	}
+
+	/** Middle-click refill: a locked hotbar slot down to its last item is topped up from the main inventory (rule "keep"). */
+	@GameTest(maxTicks = 20)
+	public void middleClickRefillsALockedSlotDownToItsLastItem(GameTestHelper h) {
+		try {
+			ServerPlayer p = mockPlayer(h);
+			Inventory inv = p.getInventory();
+			inv.setSelectedSlot(2);
+			inv.setItem(2, stone(1));
+			inv.setItem(10, stone(30));
+			inv.setItem(11, stone(40));
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 1), "lock the selected hotbar slot");
+			PinStore.refillSelected(p);
+			h.assertValueEqual(inv.getItem(2).getCount(), 1, "rule off (default): nothing happens");
+			dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.KEEP, true);
+			PinStore.refillSelected(p);
+			h.assertValueEqual(inv.getItem(2).getCount(), 64, "rule on: the slot is refilled to a full stack");
+			h.assertTrue(inv.getItem(10).isEmpty() && inv.getItem(11).getCount() == 7, "from the inventory, in slot order");
+			// with more than one item left, or an unlocked slot, nothing happens
+			inv.setItem(2, stone(2));
+			PinStore.refillSelected(p);
+			h.assertValueEqual(inv.getItem(2).getCount(), 2, "more than one left: no refill");
+			inv.setItem(2, stone(1));
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 2), "unlock");
+			PinStore.refillSelected(p);
+			h.assertValueEqual(inv.getItem(2).getCount(), 1, "an unlocked slot is not refilled");
+			// a locked source keeps its last item
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 1), "lock again");
+			inv.setItem(11, ItemStack.EMPTY);
+			inv.setItem(12, stone(5));
+			h.assertTrue(PinStore.toggle(inv, 12, 0, 1), "lock inventory slot 12");
+			PinStore.refillSelected(p);
+			h.assertTrue(inv.getItem(2).getCount() == 5 && inv.getItem(12).getCount() == 1, "a locked source slot keeps one item");
+			h.succeed();
+		} finally {
+			dev.slotcontrol.SlotRules.reset();
+		}
+	}
+
+	@GameTest(maxTicks = 20)
+	public void lockedArmorStaysOnAgainstShiftClick(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		Inventory inv = p.getInventory();
+		AbstractContainerMenu menu = p.inventoryMenu;
+		inv.setItem(39, new ItemStack(Items.IRON_HELMET));
+		h.assertTrue(PinStore.toggle(inv, 39, 0, 1), "lock the helmet slot");
+		menu.clicked(5, 0, ContainerInput.QUICK_MOVE, p); // menu slot 5 is the helmet slot
+		h.assertTrue(inv.getItem(39).is(Items.IRON_HELMET), "a locked helmet can't be shift-clicked off");
+		h.assertTrue(PinStore.toggle(inv, 39, 0, 2), "unlock");
+		menu.clicked(5, 0, ContainerInput.QUICK_MOVE, p);
+		h.assertTrue(inv.getItem(39).isEmpty(), "an unlocked helmet moves (control)");
 		h.succeed();
 	}
 
@@ -86,8 +202,9 @@ public class SlotControlPlayerTests {
 		return h.getBlockEntity(P, ChestBlockEntity.class);
 	}
 
+	/** A locked slot in a container: only a click takes everything; Q and shift-click leave the last item. */
 	@GameTest(maxTicks = 20)
-	public void lockedChestSlotIsFreeButQIsRefused(GameTestHelper h) {
+	public void lockedChestSlotKeepsItsLastItemAgainstQAndShift(GameTestHelper h) {
 		ServerPlayer p = mockPlayer(h);
 		ChestBlockEntity chest = chest(h);
 		ChestMenu menu = open(h, p, chest);
@@ -96,14 +213,109 @@ public class SlotControlPlayerTests {
 		h.assertTrue(PinStore.toggle(chest, 0, 0, 1), "lock chest slot 0");
 
 		menu.clicked(0, 0, ContainerInput.THROW, p);
-		h.assertValueEqual(chest.getItem(0).getCount(), 5, "Q is refused on a locked slot in a chest");
+		h.assertValueEqual(chest.getItem(0).getCount(), 4, "Q drops one item while more than one is left");
+		menu.clicked(0, 1, ContainerInput.THROW, p);
+		h.assertValueEqual(chest.getItem(0).getCount(), 1, "Ctrl+Q throws everything above the last item");
+		menu.clicked(0, 0, ContainerInput.THROW, p);
+		menu.clicked(0, 1, ContainerInput.THROW, p);
+		h.assertValueEqual(chest.getItem(0).getCount(), 1, "the last item can't be thrown");
 		menu.clicked(1, 0, ContainerInput.THROW, p);
 		h.assertValueEqual(chest.getItem(1).getCount(), 4, "Q still works on an unlocked slot (control)");
 
 		menu.clicked(0, 0, ContainerInput.PICKUP, p);
-		h.assertTrue(menu.getCarried().getCount() == 5 && chest.getItem(0).isEmpty(), "the player may take from a locked chest slot");
+		h.assertTrue(menu.getCarried().getCount() == 1 && chest.getItem(0).isEmpty(), "a click may take the last item");
 		menu.clicked(0, 0, ContainerInput.PICKUP, p);
-		h.assertTrue(chest.getItem(0).getCount() == 5 && menu.getCarried().isEmpty(), "and put items back into it");
+		h.assertTrue(chest.getItem(0).getCount() == 1 && menu.getCarried().isEmpty(), "and put items back into it");
+		h.succeed();
+	}
+
+	@GameTest(maxTicks = 20)
+	public void lockedChestSlotShiftClickMovesOnlyTheSurplus(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		ChestBlockEntity chest = chest(h);
+		ChestMenu menu = open(h, p, chest);
+		chest.setItem(0, stone(5));
+		h.assertTrue(PinStore.toggle(chest, 0, 0, 1), "lock chest slot 0");
+		menu.clicked(0, 0, ContainerInput.QUICK_MOVE, p);
+		h.assertValueEqual(chest.getItem(0).getCount(), 1, "shift-click moved everything but the last item");
+		int inInventory = 0;
+		for (int i = 0; i < 36; i++) inInventory += p.getInventory().getItem(i).getCount();
+		h.assertValueEqual(inInventory, 4, "and the player received the surplus");
+		menu.clicked(0, 0, ContainerInput.QUICK_MOVE, p);
+		h.assertValueEqual(chest.getItem(0).getCount(), 1, "the last item doesn't move");
+		menu.clicked(0, 0, ContainerInput.SWAP, p);
+		h.assertTrue(chest.getItem(0).getCount() == 1 && p.getInventory().getItem(0).isEmpty(), "a hotbar swap would take the whole stack: refused");
+		h.succeed();
+	}
+
+	/** A frozen slot in a container: nothing leaves by Q, shift-click or swap; a click still takes it. */
+	@GameTest(maxTicks = 20)
+	public void frozenChestSlotGivesNothingToQShiftOrSwap(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		ChestBlockEntity chest = chest(h);
+		ChestMenu menu = open(h, p, chest);
+		chest.setItem(0, stone(5));
+		h.assertTrue(PinStore.toggle(chest, 0, 2, 1), "freeze chest slot 0");
+		menu.clicked(0, 0, ContainerInput.THROW, p);
+		menu.clicked(0, 1, ContainerInput.THROW, p);
+		menu.clicked(0, 0, ContainerInput.QUICK_MOVE, p);
+		menu.clicked(0, 0, ContainerInput.SWAP, p);
+		h.assertValueEqual(chest.getItem(0).getCount(), 5, "Q, Ctrl+Q, shift-click and swap all take nothing");
+		menu.clicked(0, 0, ContainerInput.PICKUP, p);
+		h.assertTrue(menu.getCarried().getCount() == 5, "a click still takes the stack");
+		h.succeed();
+	}
+
+	/** Double-click collect skips locked and frozen container slots (and locked slots of your own inventory, see above). */
+	@GameTest(maxTicks = 20)
+	public void doubleClickCollectSkipsLockedAndFrozenContainerSlots(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		ChestBlockEntity chest = chest(h);
+		ChestMenu menu = open(h, p, chest);
+		for (int i = 1; i <= 3; i++) chest.setItem(i, stone(5));
+		h.assertTrue(PinStore.toggle(chest, 1, 0, 1), "lock chest slot 1");
+		h.assertTrue(PinStore.toggle(chest, 2, 2, 1), "freeze chest slot 2");
+		menu.setCarried(stone(1));
+		menu.clicked(40, 0, ContainerInput.PICKUP_ALL, p); // an empty inventory slot, as a double-click would
+		h.assertValueEqual(chest.getItem(1).getCount(), 5, "the locked slot is not collected from");
+		h.assertValueEqual(chest.getItem(2).getCount(), 5, "the frozen slot is not collected from");
+		h.assertTrue(chest.getItem(3).isEmpty() && menu.getCarried().getCount() == 6, "the plain slot was collected (control)");
+		h.succeed();
+	}
+
+	/** Shift + double-click or shift-drag "moves them all": the client sends one shift-click per matching slot, so a locked one keeps its last item. */
+	@GameTest(maxTicks = 20)
+	public void shiftMovingAllMatchingItemsKeepsTheLastItemOfLockedSlots(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		ChestBlockEntity chest = chest(h);
+		ChestMenu menu = open(h, p, chest);
+		Inventory inv = p.getInventory();
+		for (int i = 9; i <= 11; i++) inv.setItem(i, stone(8)); // menu slots 27-29
+		h.assertTrue(PinStore.toggle(inv, 9, 0, 1) && PinStore.toggle(inv, 11, 0, 1), "lock inventory slots 9 and 11");
+		for (int menuSlot = 27; menuSlot <= 29; menuSlot++) menu.clicked(menuSlot, 0, ContainerInput.QUICK_MOVE, p);
+		h.assertValueEqual(inv.getItem(9).getCount(), 1, "the first locked slot keeps its last item");
+		h.assertTrue(inv.getItem(10).isEmpty(), "the unlocked slot between them moved completely");
+		h.assertValueEqual(inv.getItem(11).getCount(), 1, "the second locked slot keeps its last item");
+		int moved = 0;
+		for (int i = 0; i < chest.getContainerSize(); i++) moved += chest.getItem(i).getCount();
+		h.assertValueEqual(moved, 22, "7 + 8 + 7 items went into the chest");
+		h.succeed();
+	}
+
+	/** Double-click (collect all matching items onto the cursor) must not pull from a locked slot. */
+	@GameTest(maxTicks = 20)
+	public void doubleClickCollectSkipsLockedSlots(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		ChestBlockEntity chest = chest(h);
+		ChestMenu menu = open(h, p, chest);
+		Inventory inv = p.getInventory();
+		inv.setItem(9, stone(8));  // menu slot 27, locked
+		inv.setItem(10, stone(8)); // menu slot 28
+		h.assertTrue(PinStore.toggle(inv, 9, 0, 1), "lock inventory slot 9");
+		menu.setCarried(stone(1));
+		menu.clicked(40, 0, ContainerInput.PICKUP_ALL, p);
+		h.assertValueEqual(inv.getItem(9).getCount(), 8, "the locked slot is not collected");
+		h.assertTrue(inv.getItem(10).isEmpty() && menu.getCarried().getCount() == 9, "the unlocked slot was collected (control)");
 		h.succeed();
 	}
 

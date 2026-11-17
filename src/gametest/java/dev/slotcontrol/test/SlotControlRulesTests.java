@@ -218,6 +218,98 @@ public class SlotControlRulesTests {
 		}
 	}
 
+	/** Shelf swaps and locks: left alone by default; with the rule on, a powered shelf moves the lock together with the item. */
+	@GameTest(maxTicks = 20)
+	public void poweredShelfSwapMovesLocksOnlyWhenEnabled(GameTestHelper h) {
+		try {
+			h.assertFalse(SlotRules.shelfLocksTravel(), "off by default");
+			h.assertTrue(ContainerKind.SHELF.has(SlotRules.SWAP) && !ContainerKind.SHELF.has(SlotRules.LOCK), "shelves only have the swap switch");
+			h.setBlock(P, Blocks.OAK_SHELF.defaultBlockState().setValue(net.minecraft.world.level.block.ShelfBlock.POWERED, true));
+			net.minecraft.world.level.block.entity.ShelfBlockEntity shelf = h.getBlockEntity(P, net.minecraft.world.level.block.entity.ShelfBlockEntity.class);
+			net.minecraft.world.entity.player.Player player = h.makeMockServerPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+			net.minecraft.world.entity.player.Inventory inv = player.getInventory();
+			// a single shelf pairs its slots 0-2 with hotbar slots 6-8
+			inv.setItem(6, new ItemStack(Items.STONE));
+			h.assertTrue(PinStore.toggle(inv, 6, 0, 1), "lock hotbar slot 6");
+			shelf.setItem(0, new ItemStack(Items.DIRT));
+			swapHotbar(h, inv);
+			h.assertTrue(inv.getItem(6).is(Items.STONE) && shelf.getItem(0).is(Items.DIRT), "rule off: a locked hotbar slot is left alone");
+			SlotRules.set(ContainerKind.SHELF, SlotRules.SWAP, true);
+			swapHotbar(h, inv);
+			h.assertTrue(inv.getItem(6).is(Items.DIRT) && shelf.getItem(0).is(Items.STONE), "rule on and powered: the items swap");
+			h.assertFalse(PinStore.isPinnedServer(inv, 6), "the lock left the hotbar slot");
+			h.assertTrue(PinStore.shelfLock(shelf, 0), "and sits on the shelf slot with its item");
+			swapHotbar(h, inv);
+			h.assertTrue(inv.getItem(6).is(Items.STONE) && PinStore.isPinnedServer(inv, 6), "swapped back: the item returns locked");
+			h.assertFalse(PinStore.shelfLock(shelf, 0), "and the shelf slot has no lock any more");
+			// an empty locked slot swaps its lock too (hotbar slot 7 and shelf slot 1 hold no items)
+			SlotRules.set(ContainerKind.SHELF, SlotRules.SWAP, true);
+			h.assertTrue(PinStore.toggle(inv, 7, 0, 1), "lock the empty hotbar slot 7");
+			swapHotbar(h, inv);
+			h.assertFalse(PinStore.isPinnedServer(inv, 7), "the empty slot's lock left the hotbar");
+			h.assertTrue(PinStore.shelfLock(shelf, 1), "and went onto the empty shelf slot");
+			PinStore.setShelfLock(shelf, 1, false);
+			PinStore.setShelfLock(shelf, 0, false);
+			// switching the rule off forgets marks held on the shelf
+			PinStore.setShelfLock(shelf, 2, true);
+			SlotRules.set(ContainerKind.SHELF, SlotRules.SWAP, false);
+			swapHotbar(h, inv);
+			h.assertFalse(PinStore.shelfLock(shelf, 2), "rule off: shelf marks are lost");
+			h.succeed();
+		} finally {
+			SlotRules.reset();
+		}
+	}
+
+	private static void swapHotbar(GameTestHelper h, net.minecraft.world.entity.player.Inventory inventory) {
+		try { // ShelfBlock.swapHotbar is private (what a right-click on a powered shelf does)
+			java.lang.reflect.Method m = net.minecraft.world.level.block.ShelfBlock.class.getDeclaredMethod("swapHotbar",
+				net.minecraft.world.level.Level.class, BlockPos.class, net.minecraft.world.entity.player.Inventory.class);
+			m.setAccessible(true);
+			m.invoke(Blocks.OAK_SHELF, h.getLevel(), h.absolutePos(P), inventory);
+		} catch (ReflectiveOperationException e) {
+			throw new RuntimeException("swapHotbar failed", e);
+		}
+	}
+
+	/** Rule "fill unfinished stacks first" (one switch, on by default): an unfinished stack further along is topped up before an earlier empty slot is used. */
+	@GameTest(maxTicks = 20)
+	public void unfinishedStacksAreFilledBeforeEmptySlots(GameTestHelper h) {
+		try {
+			h.assertTrue(SlotRules.fillStacksFirst(), "on by default");
+			h.setBlock(P, Blocks.CHEST);
+			ChestBlockEntity chest = h.getBlockEntity(P, ChestBlockEntity.class);
+			net.minecraft.world.SimpleContainer source = new net.minecraft.world.SimpleContainer(1);
+			chest.setItem(3, new ItemStack(Items.STONE, 62)); // unfinished stack, slots 0-2 empty
+			HopperBlockEntity.addItem(source, chest, new ItemStack(Items.STONE, 1), net.minecraft.core.Direction.UP);
+			h.assertValueEqual(chest.getItem(3).getCount(), 63, "on: the unfinished stack is topped up first");
+			h.assertTrue(chest.getItem(0).isEmpty(), "and the empty slot stays empty");
+			ItemStack left = HopperBlockEntity.addItem(source, chest, new ItemStack(Items.STONE, 5), net.minecraft.core.Direction.UP);
+			h.assertTrue(left.isEmpty(), "everything fits");
+			h.assertValueEqual(chest.getItem(3).getCount(), 64, "the stack is completed");
+			h.assertValueEqual(chest.getItem(0).getCount(), 4, "and the rest goes to the first empty slot");
+			// the one switch covers every kind of container
+			h.setBlock(new BlockPos(3, 2, 1), Blocks.BARREL);
+			BarrelBlockEntity barrel = h.getBlockEntity(new BlockPos(3, 2, 1), BarrelBlockEntity.class);
+			barrel.setItem(3, new ItemStack(Items.STONE, 10));
+			HopperBlockEntity.addItem(source, barrel, new ItemStack(Items.STONE, 1), net.minecraft.core.Direction.UP);
+			h.assertValueEqual(barrel.getItem(3).getCount(), 11, "a barrel follows the same switch");
+			// off: vanilla order
+			SlotRules.set(ContainerKind.CONTAINERS, SlotRules.STACK, false);
+			barrel.setItem(3, new ItemStack(Items.STONE, 10));
+			barrel.setItem(0, ItemStack.EMPTY);
+			HopperBlockEntity.addItem(source, barrel, new ItemStack(Items.STONE, 1), net.minecraft.core.Direction.UP);
+			h.assertValueEqual(barrel.getItem(0).getCount(), 1, "off (vanilla): the first empty slot is used");
+			h.assertValueEqual(barrel.getItem(3).getCount(), 10, "and the unfinished stack is left alone");
+			// the crafter is not part of it
+			h.assertFalse(ContainerKind.CRAFTER.isStackFillTarget(), "crafters have their own rules");
+			h.assertTrue(ContainerKind.CONTAINERS.has(SlotRules.STACK) && !ContainerKind.CHEST.has(SlotRules.STACK), "the switch lives on the all-containers entry only");
+			h.succeed();
+		} finally {
+			SlotRules.reset();
+		}
+	}
+
 	@GameTest(maxTicks = 20)
 	public void dropperAndDispenserHaveTheirOwnComparatorRule(GameTestHelper h) {
 		try {
