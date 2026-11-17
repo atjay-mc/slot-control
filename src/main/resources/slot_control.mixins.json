@@ -18,7 +18,8 @@
 		"HopperOutputFirstMixin",
 		"MinecartHopperMixin",
 		"CrafterLockMixin",
-		"CrafterReferenceMixin"
+		"CrafterReferenceMixin",
+		"ShelfLockMixin"
 	],
 	"injectors": { "defaultRequire": 1 }
 }
