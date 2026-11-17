@@ -4,7 +4,8 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"AbstractContainerScreenMixin",
-		"HudMixin"
+		"HudMixin",
+		"PickBlockMixin"
 	],
 	"injectors": { "defaultRequire": 1 }
 }
