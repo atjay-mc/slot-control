@@ -29,10 +29,10 @@ loom {
 	}
 
 	mods {
-		"pinned_slots_dev" {
+		"slot_control_dev" {
 			sourceSet sourceSets.dev
 		}
-		"pinned_slots" {
+		"slot_control" {
 			sourceSet sourceSets.main
 			sourceSet sourceSets.client
 		}
@@ -43,7 +43,7 @@ loom {
 fabricApi {
 	configureTests {
 		createSourceSet = true
-		modId = "pinned_slots_test"
+		modId = "slot_control_test"
 		enableGameTests = true
 		enableClientGameTests = false
 		eula = true

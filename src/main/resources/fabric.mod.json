@@ -1,27 +1,27 @@
 {
 	"schemaVersion": 1,
-	"id": "pinned_slots",
+	"id": "slot_control",
 	"version": "${version}",
-	"name": "Pinned Slots",
+	"name": "Slot Control",
 	"description": "Lock, disable or freeze slots in chests, hoppers, droppers and more. Hold Alt and click: left-click locks a slot (hoppers keep the last item), right-click disables it like a Crafter slot, middle-click freezes its count. Drag to paint many slots. Adds no blocks or items.",
 	"authors": ["1atharvad"],
 	"license": "MIT",
 	"contact": {
-		"homepage": "https://github.com/adjay-mc/pinned-slots",
-		"sources": "https://github.com/adjay-mc/pinned-slots",
-		"issues": "https://github.com/adjay-mc/pinned-slots/issues"
+		"homepage": "https://github.com/adjay-mc/slot-control",
+		"sources": "https://github.com/adjay-mc/slot-control",
+		"issues": "https://github.com/adjay-mc/slot-control/issues"
 	},
-	"icon": "assets/pinned_slots/icon.png",
+	"icon": "assets/slot_control/icon.png",
 	"environment": "*",
 	"entrypoints": {
-		"main": ["dev.pinnedslots.PinnedSlots"],
-		"client": ["dev.pinnedslots.client.PinnedSlotsClient"],
-		"modmenu": ["dev.pinnedslots.client.PinnedModMenu"]
+		"main": ["dev.slotcontrol.SlotControl"],
+		"client": ["dev.slotcontrol.client.SlotControlClient"],
+		"modmenu": ["dev.slotcontrol.client.SlotModMenu"]
 	},
 	"mixins": [
-		"pinned_slots.mixins.json",
+		"slot_control.mixins.json",
 		{
-			"config": "pinned_slots.client.mixins.json",
+			"config": "slot_control.client.mixins.json",
 			"environment": "client"
 		}
 	],

@@ -1,4 +1,4 @@
-# Pinned Slots
+# Slot Control
 
 Mark slots in your chests, hoppers, droppers and more so that hoppers, droppers and comparators treat them the way you want. No new blocks or items: you just hold a key and click a slot.
 
@@ -10,7 +10,7 @@ Works on chests, trapped chests, double chests, barrels, hoppers, droppers, disp
 
 ## Install
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.19.5 or newer and [Fabric API](https://modrinth.com/mod/fabric-api) 0.165.0 or newer for Minecraft 26.3 (Java 25).
-2. Download the jar from the [Releases page](https://github.com/adjay-mc/pinned-slots/releases) (the file without `-sources`) and put it in your `mods` folder.
+2. Download the jar from the [Releases page](https://github.com/adjay-mc/slot-control/releases) (the file without `-sources`) and put it in your `mods` folder.
 3. On a multiplayer server, install it on the server **and** on every player's game. In singleplayer, just install it.
 4. Optional: [Mod Menu](https://modrinth.com/mod/modmenu) adds a settings screen for colours and switches.
 
@@ -43,19 +43,19 @@ Only **Locked** is available on your inventory and hotbar. A locked slot can't b
 Marks on a placed shulker box stay on the box when you break it and carry it, and come back when you place it again.
 
 ## Settings
-**Controls:** Options > Controls > Pinned Slots has six bindings.
+**Controls:** Options > Controls > Slot Control has six bindings.
 - *Lock Slot*, *Disable Slot*, *Freeze Slot*: the key to hold. Default Left Alt / Option. Unbind one to need no key.
 - *Lock Click*, *Disable Click*, *Freeze Click*: what triggers the state while you hover a slot. Any mouse button or keyboard key. Default left, right and middle click.
 - Controls may show red conflict warnings against Attack, Use or Pick Block. That's harmless in container screens.
 
-**Mod Menu > Pinned Slots:**
+**Mod Menu > Slot Control:**
 - Turn Locked, Disabled or Frozen **ON or OFF**. A state that is off can't be set and existing marks of it are ignored (they're kept, so turning it back on restores them). Handy if you only want one of them.
 - Change the **colours** of locked and frozen slots (`#RRGGBB` or `#AARRGGBB`).
 - On someone else's server the ON/OFF switches are read-only: the server's settings apply.
 
 **Config files** (in the `config` folder):
-- `pinned_slots.json`: `color` and `frozenColor`.
-- `pinned_slots_rules.json`: `lock`, `disable`, `freeze` as `true` / `false`. On a server, edit this file; changes apply within a few seconds, no restart.
+- `slot_control.json`: `color` and `frozenColor`.
+- `slot_control_rules.json`: `lock`, `disable`, `freeze` as `true` / `false`. On a server, edit this file; changes apply within a few seconds, no restart.
 
 ## Good to know
 - Anyone who can open a container can mark its slots, just like a Crafter's slots. The marks belong to the block, so everyone sees the same thing.
@@ -67,10 +67,10 @@ Marks on a placed shulker box stay on the box when you break it and carry it, an
 Safe at any time. No blocks, items or registry entries are added, so your world loads as vanilla (the log may mention unknown saved data, which is skipped). Shulker boxes stay valid. Adding the mod back restores the marks.
 
 ## Problems
-Check the [troubleshooting notes](#faq) below, then open an [issue](https://github.com/adjay-mc/pinned-slots/issues) with your game log.
+Check the [troubleshooting notes](#faq) below, then open an [issue](https://github.com/adjay-mc/slot-control/issues) with your game log.
 
 ## FAQ
-**Alt + click does nothing.** Hold the key and click a slot of a supported container. On a Mac use Option. Check Options > Controls > Pinned Slots in case you changed a binding.
+**Alt + click does nothing.** Hold the key and click a slot of a supported container. On a Mac use Option. Check Options > Controls > Slot Control in case you changed a binding.
 
 **I can't disable a slot.** Only an empty slot can be disabled. Empty it first, or use Locked or Frozen.
 

@@ -1,8 +1,8 @@
 {
-  "name": "pinned-slots",
+  "name": "slot-control",
   "private": true,
   "author": "1atharvad",
-  "description": "Task runner for the Pinned Slots Fabric mod (wraps Gradle and git release steps).",
+  "description": "Task runner for the Slot Control Fabric mod (wraps Gradle and git release steps).",
   "scripts": {
     "build": "./gradlew build",
     "lint": "node scripts/lint.mjs && ./gradlew compileJava compileClientJava compileGametestJava -PlintStrict",

@@ -1,18 +1,18 @@
 {
 	"schemaVersion": 1,
-	"id": "pinned_slots_test",
+	"id": "slot_control_test",
 	"version": "1.0.0",
-	"name": "Pinned Slots tests",
+	"name": "Slot Control tests",
 	"environment": "*",
 	"entrypoints": {
 		"fabric-gametest": [
-			"dev.pinnedslots.test.PinnedSlotsGameTests",
-			"dev.pinnedslots.test.PinnedSlotsContainerTests",
-			"dev.pinnedslots.test.PinnedSlotsPlayerTests",
-			"dev.pinnedslots.test.PinnedSlotsPersistenceTests"
+			"dev.slotcontrol.test.SlotControlGameTests",
+			"dev.slotcontrol.test.SlotControlContainerTests",
+			"dev.slotcontrol.test.SlotControlPlayerTests",
+			"dev.slotcontrol.test.SlotControlPersistenceTests"
 		]
 	},
 	"depends": {
-		"pinned_slots": "*"
+		"slot_control": "*"
 	}
 }

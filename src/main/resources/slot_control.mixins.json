@@ -1,0 +1,21 @@
+{
+	"required": true,
+	"package": "dev.slotcontrol.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"AbstractContainerMenuMixin",
+		"BaseContainerBlockEntityMixin",
+		"CompoundContainerMixin",
+		"ComparatorMixin",
+		"InventoryMixin",
+		"SlotMixin",
+		"BlockedSlotMixin",
+		"ServerGamePacketListenerImplMixin",
+		"ShulkerPinComponentsMixin",
+		"ShulkerBoxBlockMixin",
+		"DispenserSlotMixin",
+		"HopperEjectMixin",
+		"MinecartHopperMixin"
+	],
+	"injectors": { "defaultRequire": 1 }
+}

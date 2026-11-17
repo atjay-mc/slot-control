@@ -1,4 +1,4 @@
-# Pinned Slots: development
+# Slot Control: development
 
 Notes for people who build, test or change the mod. Players want the [README](../README.md).
 
@@ -32,7 +32,7 @@ CI decides the version and publishes the release; you only write commit messages
 - `.github/workflows/ci.yml` runs lint, tests and build on pull requests and branches other than `main`.
 
 ## How it works
-State is stored as 64-bit masks (one bit per slot) in three Fabric data attachments (locked, disabled, frozen) on the block entity (chest, barrel, hopper, dropper, dispenser, shulker box), the hopper minecart entity, and the player (copied on death). Breaking a chest removes its block entity, so its marks vanish with it. Shulker box marks travel on the item inside the vanilla `minecraft:custom_data` component under `pinned_slots`, so the item stays valid without the mod.
+State is stored as 64-bit masks (one bit per slot) in three Fabric data attachments (locked, disabled, frozen) on the block entity (chest, barrel, hopper, dropper, dispenser, shulker box), the hopper minecart entity, and the player (copied on death). Breaking a chest removes its block entity, so its marks vanish with it. Shulker box marks travel on the item inside the vanilla `minecraft:custom_data` component under `slot_control`, so the item stays valid without the mod.
 
 The server sends the marked-slot sets of a player's open menu whenever they change; the client mixin into `AbstractContainerScreen` draws them and handles the clicks (`TogglePinPayload`). The server validates against the menu the player really has open, like the Crafter's slot toggle.
 
