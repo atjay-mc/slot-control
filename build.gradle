@@ -6,6 +6,11 @@ plugins {
 repositories {
 	// Mod Menu API (compile-only, so the config button works when Mod Menu is installed)
 	maven { url = 'https://maven.terraformersmc.com/releases/' }
+	// Modrinth Maven: only used for the optional Lithium test run (`-Plithium`, see npm run test:lithium)
+	exclusiveContent {
+		forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+		filter { includeGroup 'maven.modrinth' }
+	}
 	// Add repositories to retrieve artifacts from in here.
 	// You should only use this when depending on other mods because
 	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
@@ -13,10 +18,16 @@ repositories {
 	// for more information about repositories.
 }
 
-// Dev-only data pack mod (src/dev): loaded by runClient/runServer, never part of the released jar.
-// It sets the test world to noon and freezes the time.
+// Dev-only helper mod, shared by all mod projects from ../dev_util (noon world, GUI scale 5). Only wired in when that
+// folder exists beside this project (so CI and other clones build normally); never part of the released jar.
+def devUtilDir = file('../dev_util')
 sourceSets {
-	dev
+	dev {
+		if (devUtilDir.exists()) {
+			java { srcDir "${devUtilDir}/java" }
+			resources { srcDir "${devUtilDir}/resources" }
+		}
+	}
 }
 
 loom {
@@ -29,14 +40,23 @@ loom {
 	}
 
 	mods {
-		"slot_control_dev" {
-			sourceSet sourceSets.dev
-		}
 		"slot_control" {
 			sourceSet sourceSets.main
 			sourceSet sourceSets.client
 		}
 	}
+}
+
+if (devUtilDir.exists()) {
+	loom {
+		mods {
+			"dev_util" {
+				sourceSet sourceSets.dev
+			}
+		}
+	}
+	// The dev mod's Java code uses Minecraft's client classes and Fabric API.
+	sourceSets.dev.compileClasspath += sourceSets.client.compileClasspath + sourceSets.client.output
 }
 
 // Headless game tests: `./gradlew runGameTest` starts a test server, runs the @GameTest methods in src/gametest and exits.
@@ -51,7 +71,7 @@ fabricApi {
 }
 
 dependencies {
-	// The dev data pack mod (src/dev) is added to the run classpath only; it is not part of the released jar.
+	// The shared dev_util mod is added to the run classpath only (and only if ../dev_util exists); it is not part of the released jar.
 	runtimeOnly sourceSets.dev.output
 	clientCompileOnly("com.terraformersmc:modmenu:21.0.0") { transitive = false }
 	// Also load Mod Menu in the dev client (npm run client) so the config screen can be opened and tested
@@ -59,6 +79,11 @@ dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Opt-in compatibility run: `./gradlew runGameTest -Plithium` adds Lithium to the runtime classpath (never the released jar).
+	if (project.hasProperty('lithium')) {
+		runtimeOnly "maven.modrinth:lithium:${project.lithium_version}"
+	}
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"

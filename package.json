@@ -5,10 +5,12 @@
   "description": "Task runner for the Slot Control Fabric mod (wraps Gradle and git release steps).",
   "scripts": {
     "build": "./gradlew build",
-    "lint": "node scripts/lint.mjs && ./gradlew compileJava compileClientJava compileGametestJava -PlintStrict",
+    "lint": "node scripts/lint.mjs && ./gradlew compileJava compileClientJava compileGametestJava compileDevJava -PlintStrict",
     "lint:fast": "node scripts/lint.mjs",
     "clean": "./gradlew clean",
     "test": "./gradlew runGameTest",
+    "test:lithium": "./gradlew runGameTest -Plithium",
+    "test:all": "./gradlew runGameTest && ./gradlew runGameTest -Plithium",
     "client": "node scripts/prepare-client.mjs && ./gradlew runClient",
     "client:fresh": "node scripts/prepare-client.mjs --fresh && ./gradlew runClient",
     "server": "./gradlew runServer",
