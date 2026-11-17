@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0 (2026-11-17)
+
+### Added
+- per-container rules, /slotcontrol command, crafter placeholders and hopper output first
+
+### Other changes
+- rename the mod from Pinned Slots to Slot Control (BREAKING)
+
 ## 1.0.0 (2026-11-16)
 First release.
 
