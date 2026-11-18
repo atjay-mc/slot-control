@@ -27,9 +27,18 @@ public enum ContainerKind {
 		this.id = id;
 	}
 
+	/**
+	 * SHELF and CONTAINERS are not containers with slot states but rule groups: SHELF holds the shelf swap switch and CONTAINERS the
+	 * one switch that covers every container with slots. They are kept in this enum so the rules file, the commands and the settings
+	 * screen treat all switches alike; every per-kind predicate below answers "no" for them through this one test.
+	 */
+	public boolean isGroup() {
+		return this == SHELF || this == CONTAINERS;
+	}
+
 	/** Whether this kind has the given state (0 = locked, 1 = disabled, 2 = frozen); the crafter and the player inventory only have locked, shelves none. */
 	public boolean supportsState(int mode) {
-		return this != SHELF && this != CONTAINERS && (mode == 0 || (this != PLAYER && this != CRAFTER));
+		return !isGroup() && (mode == 0 || (this != PLAYER && this != CRAFTER));
 	}
 
 	/** Whether switch {@code index} (SlotRules: lock, disable, freeze, redstone, output, swap, stack, keep) exists for this kind. */
@@ -79,7 +88,7 @@ public enum ContainerKind {
 
 	/** Whether the comparator rule exists for this kind (not for the player inventory, shelves or the CONTAINERS entry). */
 	public boolean hasComparatorRule() {
-		return this != PLAYER && this != SHELF && this != CONTAINERS;
+		return !isGroup() && this != PLAYER;
 	}
 
 	public static ContainerKind byId(String id) {

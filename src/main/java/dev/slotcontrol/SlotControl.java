@@ -22,7 +22,7 @@ public class SlotControl implements ModInitializer {
 	public static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
 
 	/** What we last told each player, so we only send on change. */
-	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked) {}
+	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked, boolean keepLastItem) {}
 	/** The menu instance and pin version we last evaluated for each player. */
 	private record Seen(AbstractContainerMenu menu, int version, boolean hopperLocked, boolean creative) {}
 	private static final Map<UUID, Seen> SEEN = new HashMap<>();
@@ -63,6 +63,7 @@ public class SlotControl implements ModInitializer {
 				boolean hopperLocked = !menu.slots.isEmpty() && PinStore.hopperLocked(menu.slots.get(0).container);
 				// Creative mode hides the locks on the player's own inventory (kept, shown again in survival): a game mode switch resyncs.
 				boolean creative = player.isCreative();
+				boolean keepRule = SlotRules.keepLastItem();
 				Seen seen = SEEN.get(player.getUUID());
 				if (seen != null && seen.menu() == menu && seen.version() == version && seen.hopperLocked() == hopperLocked && seen.creative() == creative) continue;
 				SEEN.put(player.getUUID(), new Seen(menu, version, hopperLocked, creative));
@@ -87,11 +88,11 @@ public class SlotControl implements ModInitializer {
 				Sent prev = LAST_SENT.get(player.getUUID());
 				boolean same = prev != null
 					? pins.equals(prev.pins()) && blocks.equals(prev.blocks()) && counts.equals(prev.counts())
-						&& supported.equals(prev.supported()) && hopperLocked == prev.hopperLocked() && (empty || prev.containerId() == menu.containerId)
+						&& supported.equals(prev.supported()) && hopperLocked == prev.hopperLocked() && keepRule == prev.keepLastItem() && (empty || prev.containerId() == menu.containerId)
 					: empty;
 				if (same) continue;
-				LAST_SENT.put(player.getUUID(), new Sent(menu.containerId, pins, blocks, counts, supported, hopperLocked));
-				ServerPlayNetworking.send(player, new PinSyncPayload(menu.containerId, pins, blocks, counts, supported, hopperLocked));
+				LAST_SENT.put(player.getUUID(), new Sent(menu.containerId, pins, blocks, counts, supported, hopperLocked, keepRule));
+				ServerPlayNetworking.send(player, new PinSyncPayload(menu.containerId, pins, blocks, counts, supported, hopperLocked, keepRule));
 			}
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { LAST_SENT.remove(handler.getPlayer().getUUID()); SEEN.remove(handler.getPlayer().getUUID()); });

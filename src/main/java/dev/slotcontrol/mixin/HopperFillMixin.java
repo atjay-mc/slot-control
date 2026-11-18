@@ -35,20 +35,19 @@ public abstract class HopperFillMixin {
 	private static void pinned$stacksFirst(Container source, Container destination, ItemStack stack, Direction direction, CallbackInfoReturnable<ItemStack> cir) {
 		ContainerKind kind = ContainerKind.of(destination);
 		if (kind == null || !kind.isStackFillTarget() || !SlotRules.fillStacksFirst() || stack.isEmpty()) return;
-		int[] slots = destination instanceof WorldlyContainer worldly && direction != null
-			? worldly.getSlotsForFace(direction)
-			: java.util.stream.IntStream.range(0, destination.getContainerSize()).toArray();
+		// A sided container (shulker box) lists its slots; every other one is walked 0..size without building an array (hot path).
+		int[] listed = destination instanceof WorldlyContainer worldly && direction != null ? worldly.getSlotsForFace(direction) : null;
+		int count = listed != null ? listed.length : destination.getContainerSize();
 		ItemStack remaining = stack;
-		for (int slot : slots) { // unfinished stacks of the same item first
-			if (remaining.isEmpty()) break;
+		for (int i = 0; i < count && !remaining.isEmpty(); i++) { // unfinished stacks of the same item first
+			int slot = listed != null ? listed[i] : i;
 			ItemStack current = destination.getItem(slot);
-			if (!current.isEmpty() && ItemStack.isSameItemSameComponents(current, remaining) && current.getCount() < current.getMaxStackSize()) {
+			if (!current.isEmpty() && current.getCount() < current.getMaxStackSize() && ItemStack.isSameItemSameComponents(current, remaining)) {
 				remaining = tryMoveInItem(source, destination, remaining, slot, direction);
 			}
 		}
-		for (int slot : slots) { // then vanilla's order for what is left
-			if (remaining.isEmpty()) break;
-			remaining = tryMoveInItem(source, destination, remaining, slot, direction);
+		for (int i = 0; i < count && !remaining.isEmpty(); i++) { // then vanilla's order for what is left
+			remaining = tryMoveInItem(source, destination, remaining, listed != null ? listed[i] : i, direction);
 		}
 		cir.setReturnValue(remaining);
 	}

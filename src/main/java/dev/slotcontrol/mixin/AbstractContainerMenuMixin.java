@@ -39,9 +39,16 @@ public abstract class AbstractContainerMenuMixin {
 		if (input == ContainerInput.SWAP && button == 40 && slotIndex >= 0 && slotIndex < slots.size()
 			&& slots.get(slotIndex).container instanceof Inventory inventory
 			&& slots.get(slotIndex).getContainerSlot() != PinStore.OFFHAND_SLOT) {
-			int idx = slots.get(slotIndex).getContainerSlot();
+			Slot clicked = slots.get(slotIndex);
+			int idx = clicked.getContainerSlot();
+			ItemStack slotBefore = clicked.getItem().copy();
+			ItemStack offhandBefore = inventory.getItem(PinStore.OFFHAND_SLOT).copy();
 			original.call(slotIndex, button, input, player);
-			if (!player.level().isClientSide()) PinStore.swapLocks(inventory, idx, PinStore.OFFHAND_SLOT);
+			// Only if the two items really changed places (vanilla does nothing for two empty slots, or when a slot refuses the item).
+			if (!player.level().isClientSide() && (!slotBefore.isEmpty() || !offhandBefore.isEmpty())
+				&& ItemStack.matches(clicked.getItem(), offhandBefore) && ItemStack.matches(inventory.getItem(PinStore.OFFHAND_SLOT), slotBefore)) {
+				PinStore.swapLocks(inventory, idx, PinStore.OFFHAND_SLOT);
+			}
 			return;
 		}
 		// F on a container slot would also take the item out of a locked offhand

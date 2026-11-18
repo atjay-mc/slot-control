@@ -31,7 +31,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *  - Powered swap (right-click a powered shelf, or a chain of shelves, swaps whole rows with the hotbar):
  *      * rule "swap" OFF (default): locked hotbar slots are skipped; the shelf slot that would have traded with one keeps its
  *        item, so nothing is lost or moved;
- *      * rule ON and the shelf powered: locked slots take part and the lock mark travels with the item: the hotbar slot's
+ *      * rule ON and the shelf powered: locked slots take part and the lock mark travels with the item (marks that another player
+ *        left on the shelf are dropped first, a shelf's marks belong to one player at a time): the hotbar slot's
  *        lock moves to the shelf slot and the shelf slot's lock (if any) moves to the hotbar slot (every paired slot, empty or not);
  *      * rule ON but this shelf of a chain is not powered: the locked slot is skipped as with the rule off.
  *  - The shelf's marks only live while it is powered and the rule is on: they are removed when it is depowered, broken (the
@@ -69,20 +70,23 @@ public abstract class ShelfLockMixin {
 	)
 	private ItemStack pinned$swapPair(ShelfBlockEntity shelf, int shelfSlot, ItemStack placed, Operation<ItemStack> original,
 		@Share("hotbarSlot") LocalIntRef current, @Local(argsOnly = true) Inventory inventory) {
-		if (inventory.player.isCreative()) return original.call(shelf, shelfSlot, placed); // no inventory locks in creative
 		int hotbar = current.get();
-		boolean hotbarLocked = PinStore.isPinnedServer(inventory, hotbar);
 		boolean carry = SlotRules.shelfLocksTravel() && shelf.getBlockState().getValue(ShelfBlock.POWERED);
 		if (!carry) {
 			PinStore.clearShelfLocks(shelf);
-			if (hotbarLocked) return placed; // hand the item straight back: the slot ends up exactly as it was
+			// A locked hotbar slot is left alone (hand the item straight back: the slot ends up exactly as it was). In creative the
+			// locks are inactive, so isPinnedServer is false there and the swap goes ahead.
+			if (PinStore.isPinnedServer(inventory, hotbar)) return placed;
 			return original.call(shelf, shelfSlot, placed);
 		}
+		// The marks use the STORED locks, so they keep following their items even while a creative player has them hidden.
+		PinStore.claimShelf(shelf, inventory.player); // another player's marks are dropped first
+		boolean hotbarLocked = PinStore.rawLock(inventory, hotbar);
 		boolean shelfLocked = PinStore.shelfLock(shelf, shelfSlot);
 		ItemStack removed = original.call(shelf, shelfSlot, placed);
 		// Every pair swaps its marks, also when there is no item on either side (an empty slot can be locked too).
 		PinStore.setShelfLock(shelf, shelfSlot, hotbarLocked);
-		PinStore.setPlayerLock(inventory, hotbar, shelfLocked);
+		PinStore.setRawLock(inventory, hotbar, shelfLocked);
 		return removed;
 	}
 }

@@ -18,7 +18,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Settings screen (opened from Mod Menu), one page with seven sections: Slots (the three slot states with a sample, and a
- * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind) Hopper (locked slots output first), Filling (unfinished stacks first), Inventory (locked slots keep their last item) and Shelf (locks travel with powered shelf swaps).
+ * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind), Hopper (locked slots output first), Filling (unfinished stacks first), Inventory (locked slots keep their last item) and Shelf (locks travel with powered shelf swaps).
  * Text is word-wrapped and rows grow with their text. The middle of the page scrolls with the mouse wheel when it does
  * not fit (small windows, large GUI scales), between a header and a Done footer like the vanilla Controls screen.
  */

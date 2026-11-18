@@ -9,14 +9,16 @@ import java.nio.file.Path;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
- * The rules, stored in config/slot_control_rules.json. Every container kind (ContainerKind) has its own four switches:
+ * The rules, stored in config/slot_control_rules.json. Switch indexes: lock, disable, freeze, redstone, output, swap, stack, keep.
+ * Every real container kind (ContainerKind) has its own slot-state and comparator switches, and a few switches live on one kind or
+ * on a rule group: output (hopper), keep (player), swap (shelf group), stack (the all-containers group). Per container:
  *  - lock / disable / freeze: whether that slot state can be used on that kind. A turned-off state can't be set and any
  *    existing marks of it are ignored (but kept, so turning it on again restores them);
  *  - redstone: the comparator rule. On: disabled slots are left out of the comparator signal (15 if all are disabled),
  *    a locked slot only counts the items above its reference item, and frozen slots are not available. Off: disabled slots
  *    count as full like a Crafter's, locked and frozen read normally. Default: on for droppers, dispensers and crafters, off elsewhere. On a crafter the rule is about locked reference items
  *    only (a lone reference item isn't counted in its signal); frozen and disabled aren't part of it there.
- * The server's copy decides. The player inventory only has the lock switch.
+ * The server's copy decides. The player inventory and the crafter only have the lock switch (the player also has keep).
  * Edit the file, use Mod Menu, or use /slotcontrol; the file is re-read while the server runs.
  */
 public final class SlotRules {

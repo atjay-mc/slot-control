@@ -10,21 +10,23 @@ public final class ClientPinState {
 	private static BitSet counts = new BitSet();
 	private static BitSet supported = new BitSet();
 	private static boolean hopperLocked;
+	private static boolean keepLastItem;
 
 	private ClientPinState() {}
 
-	public static void set(int id, BitSet lockedSlots, BitSet blockedSlots, BitSet frozenSlots, BitSet pinnableSlots, boolean lockedHopper) {
+	public static void set(int id, BitSet lockedSlots, BitSet blockedSlots, BitSet frozenSlots, BitSet pinnableSlots, boolean lockedHopper, boolean keepRule) {
 		containerId = id;
 		pins = lockedSlots;
 		blocks = blockedSlots;
 		counts = frozenSlots;
 		supported = pinnableSlots;
 		hopperLocked = lockedHopper;
+		keepLastItem = keepRule;
 	}
 
 	/** Reset (disconnect / join): nothing from a previous world or server may linger. */
 	public static void clear() {
-		set(-1, new BitSet(), new BitSet(), new BitSet(), new BitSet(), false);
+		set(-1, new BitSet(), new BitSet(), new BitSet(), new BitSet(), false, false);
 	}
 
 	/** True if the server says this menu slot can be pinned (chest, barrel, ..., player inventory). */
@@ -40,6 +42,11 @@ public final class ClientPinState {
 	/** True if the open menu is a hopper locked by redstone: its locked slots are drawn in the frozen colour (visual only). */
 	public static boolean isHopperLocked(int menuContainerId) {
 		return menuContainerId == containerId && hopperLocked;
+	}
+
+	/** The server's "keep the last item" rule, as last synced. */
+	public static boolean keepLastItem() {
+		return keepLastItem;
 	}
 
 	public static boolean isPinned(int menuContainerId, int menuSlotIndex) {

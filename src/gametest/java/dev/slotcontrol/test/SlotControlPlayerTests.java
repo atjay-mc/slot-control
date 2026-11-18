@@ -156,6 +156,61 @@ public class SlotControlPlayerTests {
 		}
 	}
 
+	/** F only moves the lock when the two items really changed places. */
+	@GameTest(maxTicks = 20)
+	public void offhandSwapOnlyMovesTheLockWhenItemsMove(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		Inventory inv = p.getInventory();
+		AbstractContainerMenu menu = p.inventoryMenu;
+		// two empty slots: vanilla does nothing, so the lock stays where it is
+		h.assertTrue(PinStore.toggle(inv, 9, 0, 1), "lock the empty inventory slot 9");
+		menu.clicked(9, 40, ContainerInput.SWAP, p);
+		h.assertTrue(PinStore.isPinnedServer(inv, 9) && !PinStore.isPinnedServer(inv, 40), "F on two empty slots moves no lock");
+		// a locked chestplate slot refuses a non-armor offhand item: nothing moves, so neither does the lock
+		inv.setItem(38, new ItemStack(Items.IRON_CHESTPLATE));
+		h.assertTrue(PinStore.toggle(inv, 38, 0, 1), "lock the chestplate slot");
+		p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, stone(1));
+		menu.clicked(6, 40, ContainerInput.SWAP, p); // menu slot 6 is the chestplate slot
+		h.assertTrue(inv.getItem(38).is(Items.IRON_CHESTPLATE) && PinStore.isPinnedServer(inv, 38) && !PinStore.isPinnedServer(inv, 40),
+			"the armor slot refuses the stone, so the lock stays on the chestplate");
+		h.succeed();
+	}
+
+	/** Creative: the hidden marks keep following their items through F. */
+	@GameTest(maxTicks = 20)
+	public void creativeOffhandSwapKeepsTheHiddenMarkWithItsItem(GameTestHelper h) {
+		ServerPlayer creative = (ServerPlayer) h.makeMockServerPlayer(GameType.CREATIVE);
+		Inventory inv = creative.getInventory();
+		creative.setAttached(PinStore.PINS, 1L << 9); // a lock made in survival
+		inv.setItem(9, stone(1));
+		creative.inventoryMenu.clicked(9, 40, ContainerInput.SWAP, creative);
+		h.assertTrue(creative.getOffhandItem().getCount() == 1 && inv.getItem(9).isEmpty(), "F moved the item");
+		h.assertTrue(PinStore.rawLock(inv, 40) && !PinStore.rawLock(inv, 9), "and the hidden mark went with it");
+		h.succeed();
+	}
+
+	/** Right-click equipping is refused for a locked source slot, and for a filled locked target; an empty locked target may be filled. */
+	@GameTest(maxTicks = 20)
+	public void equippingRespectsLockedSourceAndTarget(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		Inventory inv = p.getInventory();
+		inv.setSelectedSlot(0);
+		ItemStack helmet = new ItemStack(Items.IRON_HELMET);
+		p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, helmet);
+		net.minecraft.world.item.equipment.Equippable equippable = helmet.get(net.minecraft.core.component.DataComponents.EQUIPPABLE);
+		h.assertTrue(PinStore.toggle(inv, 0, 0, 1), "lock the hotbar slot the helmet is held in");
+		h.assertTrue(equippable.swapWithEquipmentSlot(helmet, p) == net.minecraft.world.InteractionResult.FAIL, "a locked source slot is refused");
+		h.assertTrue(PinStore.toggle(inv, 0, 0, 2), "unlock it");
+		h.assertTrue(PinStore.toggle(inv, 39, 0, 1), "lock the (empty) helmet slot");
+		h.assertTrue(equippable.swapWithEquipmentSlot(helmet, p) != net.minecraft.world.InteractionResult.FAIL, "an empty locked target may be filled");
+		inv.setItem(39, new ItemStack(Items.IRON_HELMET));
+		p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_HELMET));
+		ItemStack second = p.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
+		h.assertTrue(second.get(net.minecraft.core.component.DataComponents.EQUIPPABLE).swapWithEquipmentSlot(second, p) == net.minecraft.world.InteractionResult.FAIL,
+			"a filled locked target is not replaced");
+		h.succeed();
+	}
+
 	@GameTest(maxTicks = 20)
 	public void lockedArmorStaysOnAgainstShiftClick(GameTestHelper h) {
 		ServerPlayer p = mockPlayer(h);

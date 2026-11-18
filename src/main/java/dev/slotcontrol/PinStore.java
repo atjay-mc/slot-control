@@ -35,6 +35,10 @@ public final class PinStore {
 	/** FROZEN: the count is fixed. Hoppers/droppers can neither add nor remove, comparators read the real contents. */
 	public static final AttachmentType<Long> COUNTS = mask("counts");
 
+	/** Who the lock marks on a shelf belong to (a player's UUID); see claimShelf. */
+	public static final AttachmentType<String> SHELF_OWNER = AttachmentRegistry.<String>create(Identifier.fromNamespaceAndPath(SlotControl.MOD_ID, "shelf_owner"),
+		builder -> builder.persistent(Codec.STRING));
+
 	private static AttachmentType<Long> mask(String name) {
 		// create(id, builder) is the current form of builder().buildAndRegister(id), which is deprecated
 		return AttachmentRegistry.<Long>create(Identifier.fromNamespaceAndPath(SlotControl.MOD_ID, name),
@@ -122,12 +126,38 @@ public final class PinStore {
 		shelf.setChanged();
 	}
 
-	/** Forget every lock mark of a shelf. */
+	/** Forget every lock mark of a shelf (and who they belong to). */
 	public static void clearShelfLocks(net.minecraft.world.level.block.entity.ShelfBlockEntity shelf) {
-		if (shelf.getAttachedOrElse(PINS, 0L) != 0L) {
+		if (shelf.getAttachedOrElse(PINS, 0L) != 0L || shelf.hasAttached(SHELF_OWNER)) {
 			shelf.removeAttached(PINS);
+			shelf.removeAttached(SHELF_OWNER);
 			shelf.setChanged();
 		}
+	}
+
+	/**
+	 * The marks on a shelf belong to the player whose locks put them there. When another player swaps, the old marks are dropped
+	 * first, so nobody receives a lock they didn't set (or hands one to someone else).
+	 */
+	public static void claimShelf(net.minecraft.world.level.block.entity.ShelfBlockEntity shelf, Player player) {
+		String id = player.getStringUUID();
+		String owner = shelf.getAttached(SHELF_OWNER);
+		if (id.equals(owner)) return;
+		if (owner != null) clearShelfLocks(shelf);
+		shelf.setAttached(SHELF_OWNER, id);
+	}
+
+	/**
+	 * The "keep the last item" rule as this side knows it: the server reads its rules file, the client the value the server last
+	 * synced (so a client never guesses from its own local file).
+	 */
+	public static boolean keepRule(Player player) {
+		return player.level().isClientSide() ? ClientPinState.keepLastItem() : SlotRules.keepLastItem();
+	}
+
+	/** The one last item of a stackable stack (tools and other unstackable items never count). */
+	private static boolean lastItemOfStackable(ItemStack stack) {
+		return stack.getCount() == 1 && stack.getMaxStackSize() > 1;
 	}
 
 	/**
@@ -135,26 +165,39 @@ public final class PinStore {
 	 * always stays). Tools and other unstackable items are never affected.
 	 */
 	public static boolean keepsLastItem(Player player, net.minecraft.world.InteractionHand hand, ItemStack stack) {
-		if (!SlotRules.keepLastItem() || stack.getCount() > 1 || stack.getMaxStackSize() <= 1) return false;
+		if (!keepRule(player) || !lastItemOfStackable(stack)) return false;
 		Inventory inventory = player.getInventory();
 		int slot = hand == net.minecraft.world.InteractionHand.MAIN_HAND ? inventory.getSelectedSlot() : OFFHAND_SLOT;
 		return isPinned(player, inventory, slot);
 	}
 
 	/**
-	 * Middle-click refill (rule "keep"): the selected hotbar slot is locked and down to its one last item: top it up from the main
-	 * inventory (slots 9-35) with the same item, up to a full stack. A locked source slot gives up everything but its last item.
+	 * Would a middle-click refill do something: the selected hotbar slot is locked and down to its one last item, and the main
+	 * inventory (slots 9-35) holds more of that item (a locked source slot only counts what is above its last item). Used by the
+	 * client to decide whether to take over the click and by the server before it moves anything, so both always agree.
 	 */
-	public static void refillSelected(Player player) {
+	public static boolean canRefillSelected(Player player) {
 		Inventory inventory = player.getInventory();
 		int selected = inventory.getSelectedSlot();
 		ItemStack target = inventory.getItem(selected);
-		if (!SlotRules.keepLastItem() || target.getCount() != 1 || target.getMaxStackSize() <= 1 || !isPinnedServer(inventory, selected)) return;
+		if (!keepRule(player) || !lastItemOfStackable(target) || !isPinned(player, inventory, selected)) return false;
+		for (int i = Inventory.SELECTION_SIZE; i < Inventory.INVENTORY_SIZE; i++) {
+			ItemStack source = inventory.getItem(i);
+			if (ItemStack.isSameItemSameComponents(source, target) && (source.getCount() > 1 || !isPinned(player, inventory, i))) return true;
+		}
+		return false;
+	}
+
+	/** Middle-click refill: top the locked selected slot up to a full stack from the main inventory, in slot order. */
+	public static void refillSelected(Player player) {
+		if (!canRefillSelected(player)) return;
+		Inventory inventory = player.getInventory();
+		ItemStack target = inventory.getItem(inventory.getSelectedSlot());
 		int missing = target.getMaxStackSize() - target.getCount();
 		for (int i = Inventory.SELECTION_SIZE; i < Inventory.INVENTORY_SIZE && missing > 0; i++) {
 			ItemStack source = inventory.getItem(i);
 			if (source.isEmpty() || !ItemStack.isSameItemSameComponents(source, target)) continue;
-			int available = isPinnedServer(inventory, i) ? source.getCount() - 1 : source.getCount();
+			int available = isPinned(player, inventory, i) ? source.getCount() - 1 : source.getCount();
 			int moved = Math.min(missing, available);
 			if (moved <= 0) continue;
 			source.shrink(moved);
@@ -169,18 +212,31 @@ public final class PinStore {
 	public static final int LOCKABLE_INVENTORY_SLOTS = 41;
 	public static final int OFFHAND_SLOT = 40;
 
-	/** Exchange the lock marks of two inventory slots (the lock travels with the item when the two items swap places). Server side. */
-	public static void swapLocks(Inventory inventory, int a, int b) {
-		boolean lockedA = isPinnedServer(inventory, a);
-		boolean lockedB = isPinnedServer(inventory, b);
-		if (lockedA == lockedB) return;
-		setPlayerLock(inventory, a, lockedB);
-		setPlayerLock(inventory, b, lockedA);
+	/**
+	 * The stored lock mark of a slot of a player's own inventory, whether or not locks are active at the moment (in creative they
+	 * are hidden but kept, and the marks must keep following their items).
+	 */
+	public static boolean rawLock(Inventory inventory, int slot) {
+		return slot >= 0 && slot < LOCKABLE_INVENTORY_SLOTS && bit(inventory.player, PINS, slot);
 	}
 
-	/** Set or clear the lock of one slot of a player's inventory (used when a shelf swap moves a mark onto the hotbar). */
-	public static void setPlayerLock(Inventory inventory, int slot, boolean on) {
-		toggle(inventory, slot, 0, on ? 1 : 2);
+	/** Set or clear the stored lock mark of one slot, active or not (used when a swap carries a mark to another slot). */
+	public static void setRawLock(Inventory inventory, int slot, boolean on) {
+		if (slot < 0 || slot >= LOCKABLE_INVENTORY_SLOTS) return;
+		long mask = inventory.player.getAttachedOrElse(PINS, 0L);
+		long next = on ? mask | (1L << slot) : mask & ~(1L << slot);
+		if (next == mask) return;
+		inventory.player.setAttached(PINS, next);
+		markDirty();
+	}
+
+	/** Exchange the stored lock marks of two inventory slots (the lock travels with the item when the two items swap places). Server side. */
+	public static void swapLocks(Inventory inventory, int a, int b) {
+		boolean lockedA = rawLock(inventory, a);
+		boolean lockedB = rawLock(inventory, b);
+		if (lockedA == lockedB) return;
+		setRawLock(inventory, a, lockedB);
+		setRawLock(inventory, b, lockedA);
 	}
 
 	/**

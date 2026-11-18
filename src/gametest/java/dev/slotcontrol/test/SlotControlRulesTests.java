@@ -261,6 +261,22 @@ public class SlotControlRulesTests {
 		}
 	}
 
+	/** The marks on a shelf belong to one player: another player's swap drops them first. */
+	@GameTest(maxTicks = 20)
+	public void shelfMarksBelongToTheirPlayer(GameTestHelper h) {
+		h.setBlock(P, Blocks.OAK_SHELF);
+		net.minecraft.world.level.block.entity.ShelfBlockEntity shelf = h.getBlockEntity(P, net.minecraft.world.level.block.entity.ShelfBlockEntity.class);
+		net.minecraft.world.entity.player.Player a = h.makeMockServerPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+		net.minecraft.world.entity.player.Player b = h.makeMockServerPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+		PinStore.claimShelf(shelf, a);
+		PinStore.setShelfLock(shelf, 0, true);
+		PinStore.claimShelf(shelf, a);
+		h.assertTrue(PinStore.shelfLock(shelf, 0), "the owner keeps the marks");
+		PinStore.claimShelf(shelf, b);
+		h.assertFalse(PinStore.shelfLock(shelf, 0), "another player's swap drops them");
+		h.succeed();
+	}
+
 	private static void swapHotbar(GameTestHelper h, net.minecraft.world.entity.player.Inventory inventory) {
 		try { // ShelfBlock.swapHotbar is private (what a right-click on a powered shelf does)
 			java.lang.reflect.Method m = net.minecraft.world.level.block.ShelfBlock.class.getDeclaredMethod("swapHotbar",
