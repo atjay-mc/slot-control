@@ -11,9 +11,9 @@ import net.minecraft.resources.Identifier;
 /**
  * S2C: the locked, blocked and frozen menu-slot indices for menu {@code containerId}, plus which slots can be pinned at all,
  * whether the container is a hopper that is locked by redstone (a purely visual hint: its locked slots are then drawn like frozen ones),
- * and the server's "keep the last item" rule, which the client needs to predict placing and refilling the same way the server does.
+ * and the server's "keep the last item" and "hold all items" rules, which the client needs to predict placing and refilling the same way the server does.
  */
-public record PinSyncPayload(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked, boolean keepLastItem) implements CustomPacketPayload {
+public record PinSyncPayload(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked, boolean keepLastItem, boolean holdAll) implements CustomPacketPayload {
 	public static final Type<PinSyncPayload> TYPE =
 		new Type<>(Identifier.fromNamespaceAndPath(SlotControl.MOD_ID, "pin_sync"));
 	private static final StreamCodec<RegistryFriendlyByteBuf, BitSet> BITS =
@@ -26,6 +26,7 @@ public record PinSyncPayload(int containerId, BitSet pins, BitSet blocks, BitSet
 		BITS, PinSyncPayload::supported,
 		ByteBufCodecs.BOOL, PinSyncPayload::hopperLocked,
 		ByteBufCodecs.BOOL, PinSyncPayload::keepLastItem,
+		ByteBufCodecs.BOOL, PinSyncPayload::holdAll,
 		PinSyncPayload::new);
 
 	@Override

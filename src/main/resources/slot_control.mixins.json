@@ -22,7 +22,8 @@
 		"CrafterReferenceMixin",
 		"ShelfLockMixin",
 		"EquippableLockMixin",
-		"KeepLastItemMixin"
+		"KeepLastItemMixin",
+		"DeathKeepMixin"
 	],
 	"injectors": { "defaultRequire": 1 }
 }

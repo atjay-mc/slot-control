@@ -8,6 +8,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -16,13 +17,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.level.gamerules.GameRules;
 
 public class SlotControl implements ModInitializer {
 	public static final String MOD_ID = "slot_control";
 	public static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
 
 	/** What we last told each player, so we only send on change. */
-	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked, boolean keepLastItem) {}
+	private record Sent(int containerId, BitSet pins, BitSet blocks, BitSet counts, BitSet supported, boolean hopperLocked, boolean keepLastItem, boolean holdAll) {}
 	/** The menu instance and pin version we last evaluated for each player. */
 	private record Seen(AbstractContainerMenu menu, int version, boolean hopperLocked, boolean creative) {}
 	private static final Map<UUID, Seen> SEEN = new HashMap<>();
@@ -64,6 +66,7 @@ public class SlotControl implements ModInitializer {
 				// Creative mode hides the locks on the player's own inventory (kept, shown again in survival): a game mode switch resyncs.
 				boolean creative = player.isCreative();
 				boolean keepRule = SlotRules.keepLastItem();
+				boolean holdRule = SlotRules.holdAll();
 				Seen seen = SEEN.get(player.getUUID());
 				if (seen != null && seen.menu() == menu && seen.version() == version && seen.hopperLocked() == hopperLocked && seen.creative() == creative) continue;
 				SEEN.put(player.getUUID(), new Seen(menu, version, hopperLocked, creative));
@@ -88,12 +91,18 @@ public class SlotControl implements ModInitializer {
 				Sent prev = LAST_SENT.get(player.getUUID());
 				boolean same = prev != null
 					? pins.equals(prev.pins()) && blocks.equals(prev.blocks()) && counts.equals(prev.counts())
-						&& supported.equals(prev.supported()) && hopperLocked == prev.hopperLocked() && keepRule == prev.keepLastItem() && (empty || prev.containerId() == menu.containerId)
+						&& supported.equals(prev.supported()) && hopperLocked == prev.hopperLocked() && keepRule == prev.keepLastItem() && holdRule == prev.holdAll() && (empty || prev.containerId() == menu.containerId)
 					: empty;
 				if (same) continue;
-				LAST_SENT.put(player.getUUID(), new Sent(menu.containerId, pins, blocks, counts, supported, hopperLocked, keepRule));
-				ServerPlayNetworking.send(player, new PinSyncPayload(menu.containerId, pins, blocks, counts, supported, hopperLocked, keepRule));
+				LAST_SENT.put(player.getUUID(), new Sent(menu.containerId, pins, blocks, counts, supported, hopperLocked, keepRule, holdRule));
+				ServerPlayNetworking.send(player, new PinSyncPayload(menu.containerId, pins, blocks, counts, supported, hopperLocked, keepRule, holdRule));
 			}
+		});
+		// Respawn after death (keepInventory off): the locked items kept by DeathKeepMixin move to the new player, in the same slots.
+		ServerPlayerEvents.COPY_FROM.register((oldPlayer, newPlayer, alive) -> {
+			if (alive || oldPlayer.isSpectator() || !SlotRules.deathKeepsLocked()
+				|| newPlayer.level().getGameRules().get(GameRules.KEEP_INVENTORY)) return;
+			PinStore.carryLockedOver(oldPlayer.getInventory(), newPlayer.getInventory());
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { LAST_SENT.remove(handler.getPlayer().getUUID()); SEEN.remove(handler.getPlayer().getUUID()); });
 	}

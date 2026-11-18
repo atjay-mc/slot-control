@@ -155,6 +155,11 @@ public final class PinStore {
 		return player.level().isClientSide() ? ClientPinState.keepLastItem() : SlotRules.keepLastItem();
 	}
 
+	/** The "hold all items" rule as this side knows it (the client uses the value the server last synced). */
+	public static boolean holdRule(Player player) {
+		return player.level().isClientSide() ? ClientPinState.holdAll() : SlotRules.holdAll();
+	}
+
 	/** The one last item of a stackable stack (tools and other unstackable items never count). */
 	private static boolean lastItemOfStackable(ItemStack stack) {
 		return stack.getCount() == 1 && stack.getMaxStackSize() > 1;
@@ -162,10 +167,12 @@ public final class PinStore {
 
 	/**
 	 * Rule "keep": the item in this hand is the last one of a locked, stackable stack, so placing or using it is refused (one item
-	 * always stays). Tools and other unstackable items are never affected.
+	 * always stays); rule "hold": any item of a locked, stackable stack. Tools and other unstackable items are never affected.
 	 */
 	public static boolean keepsLastItem(Player player, net.minecraft.world.InteractionHand hand, ItemStack stack) {
-		if (!keepRule(player) || !lastItemOfStackable(stack)) return false;
+		// Rule "hold": any stackable item of a locked stack is held; rule "keep": only the last one.
+		if (stack.isEmpty() || stack.getMaxStackSize() <= 1) return false;
+		if (!(holdRule(player) || (keepRule(player) && lastItemOfStackable(stack)))) return false;
 		Inventory inventory = player.getInventory();
 		int slot = hand == net.minecraft.world.InteractionHand.MAIN_HAND ? inventory.getSelectedSlot() : OFFHAND_SLOT;
 		return isPinned(player, inventory, slot);
@@ -212,6 +219,14 @@ public final class PinStore {
 	public static final int LOCKABLE_INVENTORY_SLOTS = 41;
 	public static final int OFFHAND_SLOT = 40;
 
+	/** After death: put the items still sitting in locked slots of the old inventory into the same slots of the new one. */
+	public static void carryLockedOver(Inventory from, Inventory to) {
+		for (int i = 0; i < LOCKABLE_INVENTORY_SLOTS; i++) {
+			ItemStack stack = from.getItem(i);
+			if (!stack.isEmpty() && to.getItem(i).isEmpty() && isPinnedServer(from, i)) to.setItem(i, stack.copy());
+		}
+	}
+
 	/**
 	 * The stored lock mark of a slot of a player's own inventory, whether or not locks are active at the moment (in creative they
 	 * are hidden but kept, and the marks must keep following their items).
@@ -255,7 +270,7 @@ public final class PinStore {
 
 	private static Owner resolve(Container c, int idx) {
 		if (c instanceof Inventory inv) {
-			// Hotbar + main inventory only (armor/offhand are not pinnable).
+			// Hotbar, main inventory, armor and offhand.
 			return idx >= 0 && idx < LOCKABLE_INVENTORY_SLOTS ? new Owner(inv.player, idx) : null;
 		}
 		if (c instanceof CompoundContainer cc) { // double chest: two block entities

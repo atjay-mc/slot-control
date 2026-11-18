@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.Shadow;
 
 /**
  * Q (drop key, no screen open) on a locked selected slot: one item is dropped while more than one is left, Ctrl+Q drops all but
- * the last item, and the last item can't be dropped (one item always stays).
+ * the last item, and the last item can't be dropped (one item always stays). Only while the "keep" rule is on; off is vanilla. With the "hold" rule on, nothing can be dropped from a locked slot.
  */
 @Mixin(Inventory.class)
 public abstract class InventoryMixin {
@@ -23,6 +23,8 @@ public abstract class InventoryMixin {
 	private ItemStack pinned$keepLastItem(boolean all, Operation<ItemStack> original) {
 		Inventory self = (Inventory) (Object) this;
 		if (!PinStore.isPinned(player, self, selected)) return original.call(all);
+		if (PinStore.holdRule(player)) return ItemStack.EMPTY; // rule "hold": nothing leaves
+		if (!PinStore.keepRule(player)) return original.call(all); // rule "keep" off: vanilla
 		ItemStack stack = self.getItem(selected);
 		if (stack.getCount() <= 1) return ItemStack.EMPTY;
 		if (!all) return original.call(false); // one item, and more than one is left

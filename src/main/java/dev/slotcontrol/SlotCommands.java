@@ -78,7 +78,8 @@ public final class SlotCommands {
 		else SlotRules.set(kind, index, value);
 		String where = kind == null ? "all containers" : kind.id;
 		String note = index == SlotRules.REDSTONE && value
-			? " (disabled slots are left out of the signal, a locked slot counts one less, frozen slots are unavailable there)" : "";
+			? " (disabled slots are left out of the signal, a locked slot counts one less, frozen slots are unavailable there)"
+			: index == SlotRules.KEEP && SlotRules.holdAll() ? " (no effect while hold is on)" : "";
 		ctx.getSource().sendSuccess(() -> Component.literal("Slot Control: " + SlotRules.NAMES[index] + " is now " + (value ? "on" : "off") + " for " + where + "." + note), true);
 		return 1;
 	}

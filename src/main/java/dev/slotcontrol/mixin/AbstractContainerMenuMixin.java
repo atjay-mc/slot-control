@@ -17,10 +17,14 @@ import org.spongepowered.asm.mixin.Shadow;
 /**
  * A marked slot can only be emptied by a deliberate click (pick the stack up); every other way of taking items out is
  * restricted. Runs on client and server (the client uses the synced marks) so there is no visual desync.
- *  - LOCKED, in your own inventory (hotbar, inventory, armor, offhand) or in a container: shift-click and Ctrl+Q move or throw
+ *  - LOCKED, in your own inventory (hotbar, inventory, armor, offhand) or in a container (in your own inventory the one-item rules below
+ *    apply only while the "keep" rule is on; off, shift-click, Q and Ctrl+Q are vanilla): shift-click and Ctrl+Q move or throw
  *    everything above the last item (one item always stays), Q drops one item while more than one is left, number-key swaps are
  *    refused since they take the whole stack, and a click picks the stack up. In your own inventory F (offhand swap) is
  *    allowed and the lock moves with the item to/from the offhand slot; on a container slot F is refused.
+ *    With the "hold" rule on, none of that leaves a locked slot of your own inventory at all.
+ *    Exception: shift-click in your own inventory screen (no container open) moves the whole stack, since it only rearranges
+ *    your own slots; with a container open, shift-click keeps the last item as above.
  *  - A container, FROZEN: shift-click, Q and swaps take nothing.
  * Double-click "collect all" skips locked slots (own inventory included) and frozen container slots (SlotMixin checks PinStore.collecting()).
  */
@@ -61,6 +65,20 @@ public abstract class AbstractContainerMenuMixin {
 				int idx = slot.getContainerSlot();
 				if (PinStore.isFrozen(player, slot.container, idx)) return;            // frozen: nothing leaves
 				if (PinStore.isPinned(player, slot.container, idx)) {                  // locked (own inventory or a container): the last item stays
+					// Shift-click in your own inventory screen (no container open) only rearranges your slots (hotbar, inventory, armor):
+					// nothing leaves, so the whole stack may move.
+					if (input == ContainerInput.QUICK_MOVE && (Object) this == player.inventoryMenu && slot.container instanceof Inventory) {
+						original.call(slotIndex, button, input, player);
+						return;
+					}
+					// Rule "hold": in your own inventory a locked slot keeps its whole count, so nothing leaves it (number-key swaps, Q,
+					// Ctrl+Q and shift-click with a container open do nothing).
+					if (slot.container instanceof Inventory && PinStore.holdRule(player)) return;
+					// Rule "keep" off: in your own inventory, shift-click, Q and Ctrl+Q are vanilla (number-key swaps stay refused).
+					if (!swap && slot.container instanceof Inventory && !PinStore.keepRule(player)) {
+						original.call(slotIndex, button, input, player);
+						return;
+					}
 					if (swap || slot.getItem().getCount() <= 1) return;
 					boolean wholeStack = input == ContainerInput.QUICK_MOVE || (input == ContainerInput.THROW && button != 0);
 					if (wholeStack) {

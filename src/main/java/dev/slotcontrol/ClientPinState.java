@@ -11,10 +11,11 @@ public final class ClientPinState {
 	private static BitSet supported = new BitSet();
 	private static boolean hopperLocked;
 	private static boolean keepLastItem;
+	private static boolean holdAll;
 
 	private ClientPinState() {}
 
-	public static void set(int id, BitSet lockedSlots, BitSet blockedSlots, BitSet frozenSlots, BitSet pinnableSlots, boolean lockedHopper, boolean keepRule) {
+	public static void set(int id, BitSet lockedSlots, BitSet blockedSlots, BitSet frozenSlots, BitSet pinnableSlots, boolean lockedHopper, boolean keepRule, boolean holdRule) {
 		containerId = id;
 		pins = lockedSlots;
 		blocks = blockedSlots;
@@ -22,11 +23,12 @@ public final class ClientPinState {
 		supported = pinnableSlots;
 		hopperLocked = lockedHopper;
 		keepLastItem = keepRule;
+		holdAll = holdRule;
 	}
 
 	/** Reset (disconnect / join): nothing from a previous world or server may linger. */
 	public static void clear() {
-		set(-1, new BitSet(), new BitSet(), new BitSet(), new BitSet(), false, false);
+		set(-1, new BitSet(), new BitSet(), new BitSet(), new BitSet(), false, false, false);
 	}
 
 	/** True if the server says this menu slot can be pinned (chest, barrel, ..., player inventory). */
@@ -47,6 +49,11 @@ public final class ClientPinState {
 	/** The server's "keep the last item" rule, as last synced. */
 	public static boolean keepLastItem() {
 		return keepLastItem;
+	}
+
+	/** The server's "locked slots keep all items" rule, as last synced. */
+	public static boolean holdAll() {
+		return holdAll;
 	}
 
 	public static boolean isPinned(int menuContainerId, int menuSlotIndex) {

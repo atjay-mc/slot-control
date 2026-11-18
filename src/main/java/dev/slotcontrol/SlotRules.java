@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
- * The rules, stored in config/slot_control_rules.json. Switch indexes: lock, disable, freeze, redstone, output, swap, stack, keep.
+ * The rules, stored in config/slot_control_rules.json. Switch indexes: lock, disable, freeze, redstone, output, swap, stack, keep, death, hold.
  * Every real container kind (ContainerKind) has its own slot-state and comparator switches, and a few switches live on one kind or
  * on a rule group: output (hopper), keep (player), swap (shelf group), stack (the all-containers group). Per container:
  *  - lock / disable / freeze: whether that slot state can be used on that kind. A turned-off state can't be set and any
@@ -18,13 +18,13 @@ import net.fabricmc.loader.api.FabricLoader;
  *    a locked slot only counts the items above its reference item, and frozen slots are not available. Off: disabled slots
  *    count as full like a Crafter's, locked and frozen read normally. Default: on for droppers, dispensers and crafters, off elsewhere. On a crafter the rule is about locked reference items
  *    only (a lone reference item isn't counted in its signal); frozen and disabled aren't part of it there.
- * The server's copy decides. The player inventory and the crafter only have the lock switch (the player also has keep).
+ * The server's copy decides. The player inventory and the crafter only have the lock switch (the player also has keep, death and hold).
  * Edit the file, use Mod Menu, or use /slotcontrol; the file is re-read while the server runs.
  */
 public final class SlotRules {
 	/** Switch indexes: the first three are also the slot states (0 = locked, 1 = disabled, 2 = frozen). */
-	public static final int LOCK = 0, DISABLE = 1, FREEZE = 2, REDSTONE = 3, OUTPUT = 4, SWAP = 5, STACK = 6, KEEP = 7;
-	public static final String[] NAMES = {"lock", "disable", "freeze", "redstone", "output", "swap", "stack", "keep"};
+	public static final int LOCK = 0, DISABLE = 1, FREEZE = 2, REDSTONE = 3, OUTPUT = 4, SWAP = 5, STACK = 6, KEEP = 7, DEATH = 8, HOLD = 9;
+	public static final String[] NAMES = {"lock", "disable", "freeze", "redstone", "output", "swap", "stack", "keep", "death", "hold"};
 
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("slot_control_rules.json");
 	private static volatile boolean[][] rules = defaults(); // [kind][switch]; replaced as a whole, never edited in place
@@ -64,7 +64,24 @@ public final class SlotRules {
 	 * item always stays as a reference. Single tools and weapons are not affected.
 	 */
 	public static boolean keepLastItem() {
-		return rules[ContainerKind.PLAYER.ordinal()][KEEP];
+		return rules[ContainerKind.PLAYER.ordinal()][KEEP] && !holdAll(); // hold supersedes keep: keep is inactive (but remembered) while hold is on
+	}
+
+	/**
+	 * Your own inventory: a locked slot keeps its whole count, like a frozen container slot (default off). Q, Ctrl+Q, number-key
+	 * swaps and shift-click with a container open take nothing, and a stackable stack in hand can't be placed or used at all.
+	 * Rearranging inside your own inventory screen is still fine. While on, "keep" has no effect.
+	 */
+	public static boolean holdAll() {
+		return rules[ContainerKind.PLAYER.ordinal()][HOLD];
+	}
+
+	/**
+	 * Your own inventory: when you die with the keepInventory game rule OFF, the items in locked slots (hotbar, inventory, armor
+	 * and offhand) stay with you and everything else drops as usual (default off). With keepInventory ON this has no effect.
+	 */
+	public static boolean deathKeepsLocked() {
+		return rules[ContainerKind.PLAYER.ordinal()][DEATH];
 	}
 
 	/**

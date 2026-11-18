@@ -41,7 +41,7 @@ public enum ContainerKind {
 		return !isGroup() && (mode == 0 || (this != PLAYER && this != CRAFTER));
 	}
 
-	/** Whether switch {@code index} (SlotRules: lock, disable, freeze, redstone, output, swap, stack, keep) exists for this kind. */
+	/** Whether switch {@code index} (SlotRules: lock, disable, freeze, redstone, output, swap, stack, keep, death, hold) exists for this kind. */
 	public boolean has(int index) {
 		return switch (index) {
 			case 0, 1, 2 -> supportsState(index);
@@ -49,12 +49,24 @@ public enum ContainerKind {
 			case 4 -> hasOutputRule();
 			case 5 -> hasSwapRule();
 			case 6 -> hasStackRule();
-			default -> hasKeepRule();
+			case 7 -> hasKeepRule();
+			case 8 -> hasDeathRule();
+			default -> hasHoldRule();
 		};
 	}
 
 	/** Whether the "locked slots keep their last item" switch exists for this kind (your own inventory). */
 	public boolean hasKeepRule() {
+		return this == PLAYER;
+	}
+
+	/** Whether the "locked slots keep all their items" switch exists for this kind (your own inventory). */
+	public boolean hasHoldRule() {
+		return this == PLAYER;
+	}
+
+	/** Whether the "locked items survive death" switch exists for this kind (your own inventory). */
+	public boolean hasDeathRule() {
 		return this == PLAYER;
 	}
 

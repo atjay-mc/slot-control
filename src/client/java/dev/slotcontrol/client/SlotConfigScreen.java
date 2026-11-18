@@ -18,7 +18,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Settings screen (opened from Mod Menu), one page with seven sections: Slots (the three slot states with a sample, and a
- * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind), Hopper (locked slots output first), Filling (unfinished stacks first), Inventory (locked slots keep their last item) and Shelf (locks travel with powered shelf swaps).
+ * table of ON/OFF switches per container kind), Appearance (slot colours), Redstone (the comparator rule per container kind), Hopper (locked slots output first), Filling (unfinished stacks first), Inventory (locked slots keep their last item, survive death, keep all items) and Shelf (locks travel with powered shelf swaps).
  * Text is word-wrapped and rows grow with their text. The middle of the page scrolls with the mouse wheel when it does
  * not fit (small windows, large GUI scales), between a header and a Done footer like the vanilla Controls screen.
  */
@@ -41,7 +41,8 @@ public class SlotConfigScreen extends Screen {
 	private boolean remote;
 	private int x, w;                          // content column
 	private final int[] rowY = new int[3];     // top of each state row, in content coordinates (scroll 0)
-	private int keepHeadY, keepRowY, fillHeadY, fillRowY, shelfHeadY, shelfRowY, hopperHeadY, hopperRowY, hintY, slotsHeadY, notesTop, slotsTableY, redstoneHeadY, redstoneRowY, redstoneInfoY, redstoneTableY, appearanceHeadY;
+	private Button keepButton;
+	private int keepHeadY, holdRowY, keepRowY, deathRowY, fillHeadY, fillRowY, shelfHeadY, shelfRowY, hopperHeadY, hopperRowY, hintY, slotsHeadY, notesTop, slotsTableY, redstoneHeadY, redstoneRowY, redstoneInfoY, redstoneTableY, appearanceHeadY;
 
 	// Scrolling: widgets in the middle are not rendered by Screen but by us, clipped to the band between header and footer.
 	private final List<AbstractWidget> scrolled = new ArrayList<>();
@@ -131,9 +132,17 @@ public class SlotConfigScreen extends Screen {
 		// --- Inventory (the "locked slots keep their last item" switch)
 		keepHeadY = y;
 		y += SECTION_H;
+		holdRowY = y;
+		keepButton = null; // the hold switch's callback refreshes the keep switch once it exists
+		toggle(ContainerKind.PLAYER.ordinal(), SlotRules.HOLD, 0, 1, y);
+		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.hold.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
 		keepRowY = y;
-		toggle(ContainerKind.PLAYER.ordinal(), SlotRules.KEEP, 0, 1, y);
+		keepButton = toggle(ContainerKind.PLAYER.ordinal(), SlotRules.KEEP, 0, 1, y);
+		keepButton.active = !remote && !on[ContainerKind.PLAYER.ordinal()][SlotRules.HOLD];
 		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.keep.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
+		deathRowY = y;
+		toggle(ContainerKind.PLAYER.ordinal(), SlotRules.DEATH, 0, 1, y);
+		y += Math.max(BUTTON_H, 12 + font.split(Component.translatable("slot_control.config.death.desc"), w - SWITCH_W - 8).size() * LINE) + 10;
 
 		// --- Shelf (the "locks travel with powered shelf swaps" switch)
 		shelfHeadY = y;
@@ -170,12 +179,14 @@ public class SlotConfigScreen extends Screen {
 	}
 
 	/** An ON/OFF switch for one container kind, in column col of cols (right-aligned); read-only on a remote server. */
-	private void toggle(int kind, int sw, int col, int cols, int contentY) {
+	private Button toggle(int kind, int sw, int col, int cols, int contentY) {
 		Button button = addScrolled(Button.builder(stateLabel(kind, sw), b -> {
 			on[kind][sw] = !on[kind][sw];
 			b.setMessage(stateLabel(kind, sw));
+			if (keepButton != null) keepButton.active = !remote && !on[ContainerKind.PLAYER.ordinal()][SlotRules.HOLD]; // hold supersedes keep
 		}).bounds(columnX(col, cols), contentY, SWITCH_W, BUTTON_H).build());
 		button.active = !remote;
+		return button;
 	}
 
 	private int columnX(int col, int cols) {
@@ -324,8 +335,12 @@ public class SlotConfigScreen extends Screen {
 		wrapped(g, Component.translatable("slot_control.config.fill.desc"), x, sy(fillRowY) + 12, w - SWITCH_W - 8, DETAIL);
 
 		section(g, "inventory", keepHeadY);
-		g.text(font, Component.translatable("slot_control.config.keep.name"), x, sy(keepRowY) + 1, LABEL);
+		g.text(font, Component.translatable("slot_control.config.hold.name"), x, sy(holdRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.hold.desc"), x, sy(holdRowY) + 12, w - SWITCH_W - 8, DETAIL);
+		g.text(font, Component.translatable("slot_control.config.keep.name"), x, sy(keepRowY) + 1, on[ContainerKind.PLAYER.ordinal()][SlotRules.HOLD] ? DETAIL : LABEL);
 		wrapped(g, Component.translatable("slot_control.config.keep.desc"), x, sy(keepRowY) + 12, w - SWITCH_W - 8, DETAIL);
+		g.text(font, Component.translatable("slot_control.config.death.name"), x, sy(deathRowY) + 1, LABEL);
+		wrapped(g, Component.translatable("slot_control.config.death.desc"), x, sy(deathRowY) + 12, w - SWITCH_W - 8, DETAIL);
 
 		section(g, "shelf", shelfHeadY);
 		g.text(font, Component.translatable("slot_control.config.swap.name"), x, sy(shelfRowY) + 1, LABEL);

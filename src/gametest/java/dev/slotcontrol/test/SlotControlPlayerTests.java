@@ -34,20 +34,23 @@ public class SlotControlPlayerTests {
 		ServerPlayer p = mockPlayer(h);
 		Inventory inv = p.getInventory();
 		AbstractContainerMenu menu = p.inventoryMenu;
+		dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.KEEP, true); // the one-item rules belong to the keep switch
+		try {
 		inv.setItem(9, stone(8));
 		h.assertTrue(PinStore.toggle(inv, 9, 0, 1), "lock inventory slot 9");
 
 		menu.clicked(9, 0, ContainerInput.THROW, p);
 		h.assertValueEqual(inv.getItem(9).getCount(), 7, "Q drops one item while more than one is left");
 		menu.clicked(9, 1, ContainerInput.QUICK_MOVE, p);
-		h.assertValueEqual(inv.getItem(9).getCount(), 1, "shift-click moves everything but the last item (to the hotbar)");
+		h.assertTrue(inv.getItem(9).isEmpty(), "shift-click in the inventory screen only rearranges: the whole stack moves");
 		int hotbar = 0;
 		for (int i = 0; i < 9; i++) hotbar += inv.getItem(i).getCount();
-		h.assertValueEqual(hotbar, 6, "and that is where the surplus went");
-		menu.clicked(9, 0, ContainerInput.QUICK_MOVE, p);
+		h.assertValueEqual(hotbar, 7, "to the hotbar");
+		h.assertTrue(PinStore.isPinnedServer(inv, 9), "and the lock stays on the slot");
+		inv.setItem(9, stone(1));
 		menu.clicked(9, 0, ContainerInput.THROW, p);
 		menu.clicked(9, 1, ContainerInput.THROW, p);
-		h.assertValueEqual(inv.getItem(9).getCount(), 1, "the last item can't be shift-clicked or thrown");
+		h.assertValueEqual(inv.getItem(9).getCount(), 1, "the last item can't be thrown");
 		int hotbarSlot0 = inv.getItem(0).getCount();
 		menu.clicked(9, 0, ContainerInput.SWAP, p);
 		h.assertTrue(inv.getItem(9).getCount() == 1 && inv.getItem(0).getCount() == hotbarSlot0, "number-key swap must not move a locked slot");
@@ -67,6 +70,9 @@ public class SlotControlPlayerTests {
 		menu.clicked(9, 0, ContainerInput.QUICK_MOVE, p);
 		h.assertTrue(inv.getItem(9).isEmpty(), "an unlocked slot moves normally");
 		h.succeed();
+		} finally {
+			dev.slotcontrol.SlotRules.reset();
+		}
 	}
 
 	/** F (offhand swap) is allowed on locked slots and the lock travels with the item. */
@@ -83,8 +89,6 @@ public class SlotControlPlayerTests {
 		h.assertTrue(p.getOffhandItem().getCount() == 1 && inv.getItem(9).isEmpty(), "F moves the locked item to the offhand");
 		h.assertTrue(PinStore.isPinnedServer(inv, 40), "and the lock went with it");
 		h.assertFalse(PinStore.isPinnedServer(inv, 9), "the slot it left is no longer locked");
-		menu.clicked(45, 0, ContainerInput.QUICK_MOVE, p); // menu slot 45 is the offhand slot
-		h.assertValueEqual(p.getOffhandItem().getCount(), 1, "the last item of a locked offhand can't be shift-clicked out");
 		menu.clicked(9, 40, ContainerInput.SWAP, p);
 		h.assertTrue(inv.getItem(9).getCount() == 1 && p.getOffhandItem().isEmpty(), "F swaps it back (the empty slot takes it)");
 		h.assertTrue(PinStore.isPinnedServer(inv, 9) && !PinStore.isPinnedServer(inv, 40), "and the lock is back in slot 9");
@@ -112,6 +116,74 @@ public class SlotControlPlayerTests {
 			inv.setItem(2, stone(1));
 			h.assertTrue(PinStore.toggle(inv, 2, 0, 2), "unlock");
 			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) != net.minecraft.world.InteractionResult.FAIL, "an unlocked slot is not affected");
+			h.succeed();
+		} finally {
+			dev.slotcontrol.SlotRules.reset();
+		}
+	}
+
+	/** Rule "death": with it on, dropAll (death, keepInventory off) leaves locked slots (armor and offhand included) and the respawn copy carries them over. */
+	@GameTest(maxTicks = 20)
+	public void lockedItemsSurviveDeathWhenTheRuleIsOn(GameTestHelper h) {
+		try {
+			ServerPlayer p = mockPlayer(h);
+			Inventory inv = p.getInventory();
+			inv.setItem(1, stone(5));
+			inv.setItem(2, stone(7));
+			inv.setItem(38, new ItemStack(Items.IRON_CHESTPLATE));
+			inv.setItem(PinStore.OFFHAND_SLOT, new ItemStack(Items.SHIELD));
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 1), "lock a hotbar slot");
+			h.assertTrue(PinStore.toggle(inv, 38, 0, 1), "lock the chestplate");
+			h.assertTrue(PinStore.toggle(inv, PinStore.OFFHAND_SLOT, 0, 1), "lock the offhand");
+			h.assertFalse(dev.slotcontrol.SlotRules.deathKeepsLocked(), "off by default");
+			dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.DEATH, true);
+			p.setHealth(0.0F); // only a dying player keeps locked items through dropAll
+			inv.dropAll();
+			h.assertTrue(inv.getItem(1).isEmpty(), "an unlocked slot drops");
+			h.assertTrue(inv.getItem(2).getCount() == 7, "a locked slot stays");
+			h.assertTrue(inv.getItem(38).is(Items.IRON_CHESTPLATE), "a locked armor slot stays");
+			h.assertTrue(inv.getItem(PinStore.OFFHAND_SLOT).is(Items.SHIELD), "a locked offhand stays");
+			ServerPlayer next = mockPlayer(h);
+			PinStore.carryLockedOver(inv, next.getInventory());
+			h.assertTrue(next.getInventory().getItem(2).getCount() == 7 && next.getInventory().getItem(38).is(Items.IRON_CHESTPLATE)
+				&& next.getInventory().getItem(1).isEmpty(), "the respawned player gets the locked items in the same slots");
+			h.succeed();
+		} finally {
+			dev.slotcontrol.SlotRules.reset();
+		}
+	}
+
+	@GameTest(maxTicks = 20)
+	public void deathDropsEverythingWhenTheRuleIsOff(GameTestHelper h) {
+		ServerPlayer p = mockPlayer(h);
+		Inventory inv = p.getInventory();
+		inv.setItem(2, stone(7));
+		h.assertTrue(PinStore.toggle(inv, 2, 0, 1), "lock a slot");
+		inv.dropAll();
+		h.assertTrue(inv.getItem(2).isEmpty(), "rule off: a locked slot drops too, as in vanilla");
+		h.succeed();
+	}
+
+	/** Rule "hold": a locked slot of your own inventory keeps its whole count; "keep" is inactive while it is on. */
+	@GameTest(maxTicks = 20)
+	public void holdRuleKeepsTheWholeCountAndSupersedesKeep(GameTestHelper h) {
+		try {
+			ServerPlayer p = mockPlayer(h);
+			Inventory inv = p.getInventory();
+			inv.setSelectedSlot(2);
+			inv.setItem(2, stone(5));
+			h.assertTrue(PinStore.toggle(inv, 2, 0, 1), "lock the selected slot");
+			net.minecraft.world.InteractionHand hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+			h.assertFalse(dev.slotcontrol.SlotRules.holdAll(), "off by default");
+			dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.KEEP, true);
+			dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.HOLD, true);
+			h.assertFalse(dev.slotcontrol.SlotRules.keepLastItem(), "keep is inactive while hold is on");
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) == net.minecraft.world.InteractionResult.FAIL, "hold: even with five left nothing can be used");
+			h.assertTrue(inv.removeFromSelected(false).isEmpty() && inv.removeFromSelected(true).isEmpty() && inv.getItem(2).getCount() == 5, "hold: Q and Ctrl+Q drop nothing");
+			inv.setItem(2, new ItemStack(Items.IRON_PICKAXE));
+			h.assertTrue(inv.getItem(2).use(h.getLevel(), p, hand) != net.minecraft.world.InteractionResult.FAIL, "a tool is never affected");
+			dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.HOLD, false);
+			h.assertTrue(dev.slotcontrol.SlotRules.keepLastItem(), "hold off: the remembered keep value is active again");
 			h.succeed();
 		} finally {
 			dev.slotcontrol.SlotRules.reset();
@@ -212,17 +284,15 @@ public class SlotControlPlayerTests {
 	}
 
 	@GameTest(maxTicks = 20)
-	public void lockedArmorStaysOnAgainstShiftClick(GameTestHelper h) {
+	public void lockedArmorShiftClickOnlyRearranges(GameTestHelper h) {
 		ServerPlayer p = mockPlayer(h);
 		Inventory inv = p.getInventory();
 		AbstractContainerMenu menu = p.inventoryMenu;
 		inv.setItem(39, new ItemStack(Items.IRON_HELMET));
 		h.assertTrue(PinStore.toggle(inv, 39, 0, 1), "lock the helmet slot");
 		menu.clicked(5, 0, ContainerInput.QUICK_MOVE, p); // menu slot 5 is the helmet slot
-		h.assertTrue(inv.getItem(39).is(Items.IRON_HELMET), "a locked helmet can't be shift-clicked off");
-		h.assertTrue(PinStore.toggle(inv, 39, 0, 2), "unlock");
-		menu.clicked(5, 0, ContainerInput.QUICK_MOVE, p);
-		h.assertTrue(inv.getItem(39).isEmpty(), "an unlocked helmet moves (control)");
+		h.assertTrue(inv.getItem(39).isEmpty(), "in the inventory screen a locked helmet may be shift-clicked into the inventory (it only rearranges)");
+		h.assertTrue(PinStore.isPinnedServer(inv, 39), "and the lock stays on the armor slot");
 		h.succeed();
 	}
 
@@ -342,6 +412,8 @@ public class SlotControlPlayerTests {
 	@GameTest(maxTicks = 20)
 	public void shiftMovingAllMatchingItemsKeepsTheLastItemOfLockedSlots(GameTestHelper h) {
 		ServerPlayer p = mockPlayer(h);
+		dev.slotcontrol.SlotRules.set(dev.slotcontrol.ContainerKind.PLAYER, dev.slotcontrol.SlotRules.KEEP, true); // the one-item rules belong to the keep switch
+		try {
 		ChestBlockEntity chest = chest(h);
 		ChestMenu menu = open(h, p, chest);
 		Inventory inv = p.getInventory();
@@ -355,6 +427,9 @@ public class SlotControlPlayerTests {
 		for (int i = 0; i < chest.getContainerSize(); i++) moved += chest.getItem(i).getCount();
 		h.assertValueEqual(moved, 22, "7 + 8 + 7 items went into the chest");
 		h.succeed();
+		} finally {
+			dev.slotcontrol.SlotRules.reset();
+		}
 	}
 
 	/** Double-click (collect all matching items onto the cursor) must not pull from a locked slot. */
