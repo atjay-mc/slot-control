@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.0 (2026-11-18)
+
+### Added
+- locked items survive death; hold and keep rules for locked slots; whole-stack shift-click inside the inventory
+- optional keep-the-last-item rule for locked stacks, with middle-click refill
+- locked inventory slots keep their last item; armor and offhand locks; F moves the lock
+- fill unfinished stacks first when hoppers and droppers insert items
+- shelves leave locked hotbar slots alone, and optionally move the lock with the item
+- settings for shelf lock travel, stack filling and keeping the last item; creative hides inventory locks
+
+### Fixed
+- code-review fixes for locks, F swaps, equip checks, shelf marks and the keep rule
+
 ## 2.0.0 (2026-11-17)
 
 ### Added
