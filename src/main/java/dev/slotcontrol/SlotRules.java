@@ -16,9 +16,8 @@ import net.fabricmc.loader.api.FabricLoader;
  *    existing marks of it are ignored (but kept, so turning it on again restores them);
  *  - redstone: the comparator rule. On: disabled slots are left out of the comparator signal (15 if all are disabled),
  *    a locked slot only counts the items above its reference item, and frozen slots are not available. Off: disabled slots
- *    count as full like a Crafter's, locked and frozen read normally. Default: on for droppers, dispensers and crafters, off elsewhere. On a crafter the rule is about locked reference items
- *    only (a lone reference item isn't counted in its signal); frozen and disabled aren't part of it there.
- * The server's copy decides. The player inventory and the crafter only have the lock switch (the player also has keep, death and hold).
+ *    count as full like a Crafter's, locked and frozen read normally. Default: on for droppers and dispensers, off elsewhere.
+ * The server's copy decides. The player inventory only has the lock switch (plus keep, death and hold).
  * Edit the file, use Mod Menu, or use /slotcontrol; the file is re-read while the server runs.
  */
 public final class SlotRules {
@@ -41,7 +40,7 @@ public final class SlotRules {
 			r[k.ordinal()][LOCK] = true;
 			r[k.ordinal()][DISABLE] = k.supportsState(DISABLE);
 			r[k.ordinal()][FREEZE] = k.supportsState(FREEZE);
-			r[k.ordinal()][REDSTONE] = k == ContainerKind.DROPPER || k == ContainerKind.DISPENSER || k == ContainerKind.CRAFTER;
+			r[k.ordinal()][REDSTONE] = k == ContainerKind.DROPPER || k == ContainerKind.DISPENSER;
 			r[k.ordinal()][OUTPUT] = false; // hoppers: locked slots output first is opt-in
 			r[k.ordinal()][STACK] = k.hasStackRule(); // fill unfinished stacks first: on by default
 		}
@@ -86,7 +85,7 @@ public final class SlotRules {
 
 	/**
 	 * Hoppers and droppers put an item into an unfinished stack of the same item before an empty slot (default on). One switch
-	 * for every container with slots except the crafter; it is stored under "containers".
+	 * for every container with slots; it is stored under "containers".
 	 */
 	public static boolean fillStacksFirst() {
 		return rules[ContainerKind.CONTAINERS.ordinal()][STACK];

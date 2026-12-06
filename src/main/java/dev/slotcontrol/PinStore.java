@@ -15,7 +15,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
@@ -59,7 +58,7 @@ public final class PinStore {
 		if (idx >= 64) return false;
 		return c instanceof CompoundContainer || c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity
 			|| c instanceof HopperBlockEntity || c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity
-			|| c instanceof CrafterBlockEntity || c instanceof MinecartHopper;
+			|| c instanceof MinecartHopper;
 	}
 
 	/**
@@ -280,7 +279,7 @@ public final class PinStore {
 		}
 		// Chest (incl. trapped), barrel, hopper, dispenser, dropper (extends dispenser) and shulker box.
 		boolean supported = c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity || c instanceof HopperBlockEntity
-			|| c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity || c instanceof CrafterBlockEntity;
+			|| c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity;
 		if (supported && idx >= 0 && idx < 64) {
 			return new Owner((BlockEntity) c, idx);
 		}

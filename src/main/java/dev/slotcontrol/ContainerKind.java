@@ -6,7 +6,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.level.block.entity.DropperBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
@@ -16,10 +15,10 @@ import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 /**
  * The kinds of container the rules (SlotRules) are set for. Each kind has its own switches for locking, disabling and
  * freezing slots and for the comparator rule. Trapped chests and double chests count as CHEST, hopper minecarts as HOPPER.
- * The crafter and the player inventory only know locked slots (the crafter keeps its own vanilla disabled slots; a locked crafter slot is a recipe placeholder, see CrafterReferenceMixin).
+ * The player inventory only knows locked slots. Crafters are not handled: they keep vanilla behaviour.
  */
 public enum ContainerKind {
-	CHEST("chest"), BARREL("barrel"), HOPPER("hopper"), DROPPER("dropper"), DISPENSER("dispenser"), SHULKER_BOX("shulker_box"), CRAFTER("crafter"), PLAYER("player"), SHELF("shelf"), CONTAINERS("containers");
+	CHEST("chest"), BARREL("barrel"), HOPPER("hopper"), DROPPER("dropper"), DISPENSER("dispenser"), SHULKER_BOX("shulker_box"), PLAYER("player"), SHELF("shelf"), CONTAINERS("containers");
 
 	public final String id;
 
@@ -36,9 +35,9 @@ public enum ContainerKind {
 		return this == SHELF || this == CONTAINERS;
 	}
 
-	/** Whether this kind has the given state (0 = locked, 1 = disabled, 2 = frozen); the crafter and the player inventory only have locked, shelves none. */
+	/** Whether this kind has the given state (0 = locked, 1 = disabled, 2 = frozen); the player inventory only has locked, shelves none. */
 	public boolean supportsState(int mode) {
-		return !isGroup() && (mode == 0 || (this != PLAYER && this != CRAFTER));
+		return !isGroup() && (mode == 0 || this != PLAYER);
 	}
 
 	/** Whether switch {@code index} (SlotRules: lock, disable, freeze, redstone, output, swap, stack, keep, death, hold) exists for this kind. */
@@ -78,7 +77,7 @@ public enum ContainerKind {
 		return this == CONTAINERS;
 	}
 
-	/** Whether items inserted into this kind of container are subject to "fill unfinished stacks first" (not the crafter: it has its own rules). */
+	/** Whether items inserted into this kind of container are subject to "fill unfinished stacks first". */
 	public boolean isStackFillTarget() {
 		return this == CHEST || this == BARREL || this == HOPPER || this == DROPPER || this == DISPENSER || this == SHULKER_BOX;
 	}
@@ -116,7 +115,6 @@ public enum ContainerKind {
 		if (holder instanceof BarrelBlockEntity) return BARREL;
 		if (holder instanceof HopperBlockEntity || holder instanceof MinecartHopper) return HOPPER;
 		if (holder instanceof ShulkerBoxBlockEntity) return SHULKER_BOX;
-		if (holder instanceof CrafterBlockEntity) return CRAFTER;
 		if (holder instanceof ShelfBlockEntity) return SHELF;
 		if (holder instanceof Inventory || holder instanceof Player) return PLAYER;
 		return null;

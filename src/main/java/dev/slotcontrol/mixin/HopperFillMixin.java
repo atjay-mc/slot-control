@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Rule "fill unfinished stacks first" (switch "stack", one switch for all containers with slots except the crafter, default on). Vanilla puts an item into the
+ * Rule "fill unfinished stacks first" (switch "stack", one switch for all containers with slots, default on). Vanilla puts an item into the
  * FIRST slot that can take it, empty or not, so an unfinished stack further along is ignored while an earlier slot is empty.
  * With the rule on, the item is first merged into unfinished stacks of the same item (in slot order),
  * and only what is left goes the vanilla way (the first empty slot). It covers everything that inserts through
