@@ -161,7 +161,7 @@ public class SlotConfigScreen extends Screen {
 			lockedBox.setValue(SlotConfig.DEFAULT);
 			frozenBox.setValue(SlotConfig.DEFAULT_FROZEN);
 			if (!remote) {
-				boolean[][] defaults = SlotRules.defaultValues();
+				boolean[][] defaults = SlotRules.defaults();
 				for (int k = 0; k < on.length; k++) System.arraycopy(defaults[k], 0, on[k], 0, on[k].length);
 			}
 			rebuildWidgets(); // redraw the switches; the colour boxes keep the values set above

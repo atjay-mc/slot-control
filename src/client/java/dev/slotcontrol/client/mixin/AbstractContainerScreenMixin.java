@@ -16,7 +16,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.CrafterSlot;
 import net.minecraft.world.inventory.Slot;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -169,7 +168,7 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 		if (index < 0) return false;
 		int id = Minecraft.getInstance().player.containerMenu.containerId;
 		// Let the input through (vanilla / other mods) unless the server said this slot can hold this state.
-		if (!ClientPinState.isSupported(id, index) || (mode != 0 && (hoveredSlot.container instanceof Inventory || hoveredSlot instanceof CrafterSlot))) return false; // those only have locked slots
+		if (!ClientPinState.isSupported(id, index) || (mode != 0 && hoveredSlot.container instanceof Inventory)) return false; // your own inventory only has locked slots
 		boolean wasOn = mode == 0 ? ClientPinState.isPinned(id, index)
 			: mode == 1 ? ClientPinState.isBlocked(id, index) : ClientPinState.isFrozen(id, index);
 		if (mode == 1 && !wasOn && hoveredSlot.hasItem()) return true; // a slot holding items can't be blocked: swallow the click, send nothing

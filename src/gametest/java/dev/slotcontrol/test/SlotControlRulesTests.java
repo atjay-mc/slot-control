@@ -87,87 +87,17 @@ public class SlotControlRulesTests {
 		}
 	}
 
+	/** Crafters are not handled any more: a lock an older version saved on one is ignored, so hoppers take from it as in vanilla. */
 	@GameTest(maxTicks = 20)
-	public void crafterOnlyHasLockedSlotsForHoppers(GameTestHelper h) {
-		try {
-			h.setBlock(P, Blocks.CRAFTER);
-			CrafterBlockEntity crafter = h.getBlockEntity(P, CrafterBlockEntity.class);
-			h.assertTrue(ContainerKind.of(crafter) == ContainerKind.CRAFTER, "crafter kind");
-			h.assertTrue(PinStore.supports(crafter, 0), "crafter slots can be marked");
-			h.assertFalse(PinStore.toggle(crafter, 1, 1, 1), "Disabled is not available (the crafter has its own)");
-			h.assertFalse(PinStore.toggle(crafter, 1, 2, 1), "Frozen is not available");
-			h.assertTrue(SlotRules.comparator(ContainerKind.CRAFTER), "the crafter has a comparator rule, on by default");
-			// Every slot holds one stone, so the crafter's own spreading rule has no smaller stack to prefer and would accept
-			// another stone anywhere: what is left to decide is the lock.
-			for (int i = 0; i < crafter.getContainerSize(); i++) crafter.setItem(i, new ItemStack(Items.STONE, 1));
-			h.assertTrue(crafter.canPlaceItem(0, new ItemStack(Items.STONE)), "unlocked: the crafter itself accepts the item");
-			h.assertTrue(PinStore.toggle(crafter, 0, 0, 1), "lock a slot");
-			h.assertFalse(crafter.canTakeItem(new net.minecraft.world.SimpleContainer(1), 0, new ItemStack(Items.STONE)), "a hopper can't take the last item of a locked slot");
-			h.assertFalse(crafter.canPlaceItem(0, new ItemStack(Items.DIRT)), "a locked slot refuses a different item from hoppers");
-			h.assertTrue(crafter.canPlaceItem(0, new ItemStack(Items.STONE)), "and takes the same item");
-			// comparator: the crafter counts slots with items; with its rule on, a locked slot holding only its reference is left out
-			h.assertValueEqual(crafter.getRedstoneSignal(), 8, "rule on (default): the lone reference isn't counted, 8 of 9 slots");
-			SlotRules.set(ContainerKind.CRAFTER, SlotRules.REDSTONE, false);
-			h.assertValueEqual(crafter.getRedstoneSignal(), 9, "rule off: vanilla reading, all 9 slots");
-			SlotRules.set(ContainerKind.CRAFTER, SlotRules.LOCK, false);
-			h.assertFalse(PinStore.isPinnedServer(crafter, 0), "the lock switch for crafters turns it off");
-			h.succeed();
-		} finally {
-			SlotRules.reset();
-		}
-	}
-
-	/** A locked crafter slot keeps its last item as a reference and crafts only from the items above it. */
-	@GameTest(maxTicks = 80)
-	public void crafterLockedSlotIsARecipePlaceholder(GameTestHelper h) {
+	public void oldMarksOnACrafterAreIgnored(GameTestHelper h) {
 		h.setBlock(P, Blocks.CRAFTER);
 		CrafterBlockEntity crafter = h.getBlockEntity(P, CrafterBlockEntity.class);
-		BlockPos power = P.above();
-		crafter.setItem(0, new ItemStack(Items.OAK_LOG, 1)); // one log is a recipe for planks
-		h.assertTrue(PinStore.toggle(crafter, 0, 0, 1), "lock the slot: the one log is its reference");
-		h.setBlock(power, Blocks.REDSTONE_BLOCK);
-		h.runAfterDelay(20, () -> {
-			h.assertValueEqual(crafter.getItem(0).getCount(), 1, "the lone reference log is not crafted from");
-			h.assertTrue(crafter.getItem(0).is(Items.OAK_LOG), "and it is still in the slot");
-			h.setBlock(power, Blocks.AIR);
-			crafter.setItem(0, new ItemStack(Items.OAK_LOG, 2)); // reference + one real log
-			h.runAfterDelay(4, () -> h.setBlock(power, Blocks.REDSTONE_BLOCK));
-			h.runAfterDelay(30, () -> {
-				try {
-					h.assertValueEqual(crafter.getItem(0).getCount(), 1, "one craft used the real log, the reference stays");
-					h.succeed();
-				} finally {
-					SlotRules.reset();
-				}
-			});
-		});
-	}
-
-	/** The crafter only crafts when every locked slot has at least 2 items, so a half-filled pattern doesn't match a smaller recipe. */
-	@GameTest(maxTicks = 60)
-	public void crafterWaitsUntilEveryLockedSlotIsReady(GameTestHelper h) {
-		h.setBlock(P, Blocks.CRAFTER);
-		CrafterBlockEntity crafter = h.getBlockEntity(P, CrafterBlockEntity.class);
-		BlockPos power = P.above();
-		crafter.setItem(0, new ItemStack(Items.OAK_LOG, 2)); // alone this is a recipe for planks
-		crafter.setItem(1, new ItemStack(Items.STONE, 1));   // second placeholder, only its reference item so far
-		h.assertTrue(PinStore.toggle(crafter, 0, 0, 1), "lock slot 0");
-		h.assertTrue(PinStore.toggle(crafter, 1, 0, 1), "lock slot 1");
-		h.setBlock(power, Blocks.REDSTONE_BLOCK);
-		h.runAfterDelay(20, () -> {
-			h.assertValueEqual(crafter.getItem(0).getCount(), 2, "nothing is crafted while slot 1 has only its reference item");
-			h.setBlock(power, Blocks.AIR);
-			crafter.setItem(1, new ItemStack(Items.STONE, 2)); // now every locked slot is ready; logs + stone match no recipe
-			h.runAfterDelay(4, () -> h.setBlock(power, Blocks.REDSTONE_BLOCK));
-			h.runAfterDelay(25, () -> {
-				try {
-					h.assertValueEqual(crafter.getItem(0).getCount(), 2, "all locked slots ready, but logs + stone are no recipe: still untouched");
-					h.succeed();
-				} finally {
-					SlotRules.reset();
-				}
-			});
-		});
+		crafter.setItem(0, new ItemStack(Items.STONE, 1));
+		crafter.setAttached(PinStore.PINS, 1L); // a lock on slot 0, as the old version stored it
+		h.assertTrue(ContainerKind.of(crafter) == null, "a crafter is not a handled kind");
+		h.assertFalse(PinStore.isPinnedHolder(crafter, 0), "the old lock is ignored");
+		h.assertTrue(PinStore.canTake(crafter, 0), "a hopper can take the last item, as in vanilla");
+		h.succeed();
 	}
 
 	/** A hopper with a locked slot sends the surplus to the container it faces first, and hoppers pulling from it can't take it meanwhile. */
@@ -317,8 +247,6 @@ public class SlotControlRulesTests {
 			HopperBlockEntity.addItem(source, barrel, new ItemStack(Items.STONE, 1), net.minecraft.core.Direction.UP);
 			h.assertValueEqual(barrel.getItem(0).getCount(), 1, "off (vanilla): the first empty slot is used");
 			h.assertValueEqual(barrel.getItem(3).getCount(), 10, "and the unfinished stack is left alone");
-			// the crafter is not part of it
-			h.assertFalse(ContainerKind.CRAFTER.isStackFillTarget(), "crafters have their own rules");
 			h.assertTrue(ContainerKind.CONTAINERS.has(SlotRules.STACK) && !ContainerKind.CHEST.has(SlotRules.STACK), "the switch lives on the all-containers entry only");
 			h.succeed();
 		} finally {

@@ -1,5 +1,6 @@
 package dev.slotcontrol.test;
 
+import dev.slotcontrol.ContainerKind;
 import dev.slotcontrol.PinStore;
 import dev.slotcontrol.SlotRules;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -30,6 +31,20 @@ public class SlotControlContainerTests {
 	private static final BlockPos P = new BlockPos(1, 2, 1);
 
 	private static ItemStack stone(int n) { return new ItemStack(Items.STONE, n); }
+
+	/** Switches the three slot states on or off for every kind that has them. */
+	private static void rules(boolean lock, boolean disable, boolean freeze) {
+		SlotRules.setAll(SlotRules.LOCK, lock);
+		SlotRules.setAll(SlotRules.DISABLE, disable);
+		SlotRules.setAll(SlotRules.FREEZE, freeze);
+	}
+
+	/** As above, plus the comparator rule for droppers and dispensers. */
+	private static void rules(boolean lock, boolean disable, boolean freeze, boolean dropperDispenserRedstone) {
+		rules(lock, disable, freeze);
+		SlotRules.set(ContainerKind.DROPPER, SlotRules.REDSTONE, dropperDispenserRedstone);
+		SlotRules.set(ContainerKind.DISPENSER, SlotRules.REDSTONE, dropperDispenserRedstone);
+	}
 
 	/** Locked, frozen and disabled behaviour of slots 0 and 1 of any pinnable container. */
 	private static void checkRules(GameTestHelper h, Container c, String name) {
@@ -87,24 +102,24 @@ public class SlotControlContainerTests {
 	@GameTest(maxTicks = 20)
 	public void dropperRules(GameTestHelper h) {
 		try {
-			SlotRules.set(true, true, true, false); // frozen is only available on droppers/dispensers with "Dropper / Dispenser redstone" off
+			rules(true, true, true, false); // frozen is only available on droppers/dispensers with "Dropper / Dispenser redstone" off
 			h.setBlock(P, Blocks.DROPPER);
 			checkRules(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
 			h.succeed();
 		} finally {
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 		}
 	}
 
 	@GameTest(maxTicks = 20)
 	public void dispenserRules(GameTestHelper h) {
 		try {
-			SlotRules.set(true, true, true, false);
+			rules(true, true, true, false);
 			h.setBlock(P, Blocks.DISPENSER);
 			checkRules(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
 			h.succeed();
 		} finally {
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 		}
 	}
 
@@ -188,19 +203,19 @@ public class SlotControlContainerTests {
 			c.setItem(0, stone(1));
 			h.assertTrue(PinStore.toggle(c, 0, 0, 1), "lock while the rule is on");
 			h.assertFalse(PinStore.canTake(c, 0), "locked slot keeps its last item");
-			SlotRules.set(false, true, true);
+			rules(false, true, true);
 			h.assertTrue(PinStore.canTake(c, 0), "with the lock rule off the mark is ignored");
 			h.assertFalse(PinStore.isPinnedServer(c, 0), "and reads as not locked");
 			h.assertFalse(PinStore.toggle(c, 1, 0, 1), "a state that is turned off can't be set");
-			SlotRules.set(true, true, true);
+			rules(true, true, true);
 			h.assertFalse(PinStore.canTake(c, 0), "turning the rule back on restores the kept mark");
-			SlotRules.set(true, false, false);
+			rules(true, false, false);
 			h.assertFalse(PinStore.toggle(c, 1, 1, 1), "disable rule off");
 			h.assertFalse(PinStore.toggle(c, 1, 2, 1), "freeze rule off");
 			h.assertTrue(PinStore.toggle(c, 0, 0, 2), "clearing is always allowed");
 			h.succeed();
 		} finally {
-			SlotRules.set(true, true, true);
+			rules(true, true, true);
 		}
 	}
 
@@ -283,7 +298,7 @@ public class SlotControlContainerTests {
 			h.setBlock(new BlockPos(3, 2, 1), Blocks.CHEST);
 			h.assertTrue(PinStore.toggle(h.getBlockEntity(new BlockPos(3, 2, 1), ChestBlockEntity.class), 0, 2, 1), "frozen still works on a chest");
 			// switch off: frozen becomes available and reads the real contents
-			SlotRules.set(true, true, true, false);
+			rules(true, true, true, false);
 			h.assertTrue(PinStore.toggle(d, 0, 2, 1), "frozen is available once Dropper / Dispenser redstone is off");
 			h.assertTrue(PinStore.isFrozenServer(d, 0), "and it is stored");
 			int frozenReading = AbstractContainerMenu.getRedstoneSignalFromContainer(d);
@@ -291,20 +306,20 @@ public class SlotControlContainerTests {
 			h.assertValueEqual(frozenReading, AbstractContainerMenu.getRedstoneSignalFromContainer(d), "a frozen slot reads its real contents");
 			// a mark set while the switch was off is inert (kept) once it is turned back on
 			h.assertTrue(PinStore.toggle(d, 0, 2, 1), "freeze again with the switch off");
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 			h.assertFalse(PinStore.isFrozenServer(d, 0), "marks of frozen are ignored on a dropper while the switch is on");
-			SlotRules.set(true, true, true, false);
+			rules(true, true, true, false);
 			h.assertTrue(PinStore.isFrozenServer(d, 0), "and come back when it is off");
 			h.succeed();
 		} finally {
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 		}
 	}
 
 	@GameTest(maxTicks = 20)
 	public void dropperComparatorSwitchOffCountsDisabledSlotsAsFull(GameTestHelper h) {
 		try {
-			SlotRules.set(true, true, true, false); // the "Dropper / Dispenser redstone" switch in Mod Menu turned off
+			rules(true, true, true, false); // the "Dropper / Dispenser redstone" switch in Mod Menu turned off
 			h.setBlock(P, Blocks.DROPPER);
 			DropperBlockEntity d = h.getBlockEntity(P, DropperBlockEntity.class);
 			for (int i = 0; i < d.getContainerSize(); i++) h.assertTrue(PinStore.toggle(d, i, 1, 1), "disable slot " + i);
@@ -313,7 +328,7 @@ public class SlotControlContainerTests {
 				net.minecraft.util.Mth.lerpDiscrete(8.0F / 9.0F, 0, 15), "with the switch off, the 8 disabled slots count as full (Crafter rule)");
 			h.succeed();
 		} finally {
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 		}
 	}
 
@@ -355,22 +370,22 @@ public class SlotControlContainerTests {
 	@GameTest(maxTicks = 20)
 	public void dropperFiringRules(GameTestHelper h) {
 		try {
-			SlotRules.set(true, true, true, false); // the firing test freezes a slot, which needs the switch off
+			rules(true, true, true, false); // the firing test freezes a slot, which needs the switch off
 			h.setBlock(P, Blocks.DROPPER);
 			checkFiring(h, h.getBlockEntity(P, DropperBlockEntity.class), "dropper");
 		} finally {
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 		}
 	}
 
 	@GameTest(maxTicks = 20)
 	public void dispenserFiringRules(GameTestHelper h) {
 		try {
-			SlotRules.set(true, true, true, false);
+			rules(true, true, true, false);
 			h.setBlock(P, Blocks.DISPENSER);
 			checkFiring(h, h.getBlockEntity(P, DispenserBlockEntity.class), "dispenser");
 		} finally {
-			SlotRules.set(true, true, true, true);
+			rules(true, true, true, true);
 		}
 	}
 }
