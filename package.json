@@ -13,6 +13,7 @@
     "test:all": "./gradlew runGameTest && ./gradlew runGameTest -Plithium",
     "client": "node scripts/prepare-client.mjs && ./gradlew runClient",
     "client:fresh": "node scripts/prepare-client.mjs --fresh && ./gradlew runClient",
+    "client:new-world": "node scripts/prepare-client.mjs --new-world --run",
     "server": "./gradlew runServer",
     "version": "grep '^version=' gradle.properties",
     "release:dry": "node scripts/release.mjs --dry"

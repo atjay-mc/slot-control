@@ -15,7 +15,8 @@ Notes for people who build, test or change the mod. Players want the [README](..
 | `lint` | `node scripts/lint.mjs` plus a strict Java compile (`-PlintStrict`) |
 | `lint:fast` | only the JSON / metadata checks |
 | `client` | `./gradlew runClient` (Mod Menu is loaded; the shared dev-only `dev_util` mod (the `../dev_util` folder) starts the client at GUI scale 5 and makes the world always noon with time frozen) |
-| `client:fresh` | the same, after deleting the dev worlds in `run/saves` |
+| `client:fresh` | the same, with no worlds: `run/saves` is moved to `run/saves-backup/<time>`, never deleted |
+| `client:new-world` | the same, after duplicating a dev world to `run/saves/sc_<minecraft_version>` (for example `sc_26.3`). `npm run client:new-world -- <world>` copies that world from `run/saves`; with no name it copies the most recently played one. The original is untouched and no second copy is made when a world for that version already exists. With no world to copy, nothing is created: make a new one in the game |
 | `server` | `./gradlew runServer` |
 | `release:dry` | shows the version CI would release next |
 
