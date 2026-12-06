@@ -3,6 +3,7 @@ package dev.slotcontrol;
 import com.mojang.serialization.Codec;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
+import java.util.List;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.CompoundContainer;
@@ -33,6 +34,8 @@ public final class PinStore {
 	public static final AttachmentType<Long> BLOCKS = mask("blocks");
 	/** FROZEN: the count is fixed. Hoppers/droppers can neither add nor remove, comparators read the real contents. */
 	public static final AttachmentType<Long> COUNTS = mask("counts");
+	/** The three state masks by mode: 0 = locked, 1 = blocked, 2 = frozen. */
+	private static final List<AttachmentType<Long>> STATES = List.of(PINS, BLOCKS, COUNTS);
 
 	/** Who the lock marks on a shelf belong to (a player's UUID); see claimShelf. */
 	public static final AttachmentType<String> SHELF_OWNER = AttachmentRegistry.<String>create(Identifier.fromNamespaceAndPath(SlotControl.MOD_ID, "shelf_owner"),
@@ -56,9 +59,13 @@ public final class PinStore {
 		if (idx < 0) return false;
 		if (c instanceof Inventory inv) return idx < LOCKABLE_INVENTORY_SLOTS && !inv.player.isCreative(); // creative: no locks on your own inventory
 		if (idx >= 64) return false;
-		return c instanceof CompoundContainer || c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity
-			|| c instanceof HopperBlockEntity || c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity
-			|| c instanceof MinecartHopper;
+		return c instanceof CompoundContainer || ownsMarks(c);
+	}
+
+	/** Chest (incl. trapped), barrel, hopper, dispenser, dropper (extends dispenser), shulker box and hopper minecart: they carry the marks themselves (a double chest is two of them). */
+	private static boolean ownsMarks(Object c) {
+		return c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity || c instanceof HopperBlockEntity
+			|| c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity || c instanceof MinecartHopper;
 	}
 
 	/**
@@ -277,17 +284,7 @@ public final class PinStore {
 			int firstSize = a.pinned$first().getContainerSize();
 			return idx < firstSize ? resolve(a.pinned$first(), idx) : resolve(a.pinned$second(), idx - firstSize);
 		}
-		// Chest (incl. trapped), barrel, hopper, dispenser, dropper (extends dispenser) and shulker box.
-		boolean supported = c instanceof ChestBlockEntity || c instanceof BarrelBlockEntity || c instanceof HopperBlockEntity
-			|| c instanceof DispenserBlockEntity || c instanceof ShulkerBoxBlockEntity;
-		if (supported && idx >= 0 && idx < 64) {
-			return new Owner((BlockEntity) c, idx);
-		}
-		// Hopper minecart: an entity, which also carries data attachments.
-		if (c instanceof MinecartHopper && idx >= 0 && idx < 64) {
-			return new Owner((AttachmentTarget) c, idx);
-		}
-		return null;
+		return ownsMarks(c) && idx >= 0 && idx < 64 ? new Owner((AttachmentTarget) c, idx) : null; // block entities and the hopper minecart both carry attachments
 	}
 
 	private static boolean bit(AttachmentTarget t, AttachmentType<Long> type, int bit) {
@@ -308,7 +305,7 @@ public final class PinStore {
 		Owner o = resolve(c, 0); // the owner is the same for every slot of a simple container
 		if (o == null || inactive(o.target) || !SlotRules.enabled(ContainerKind.of(o.target), kind)) return 0L;
 		if (kind == 2 && frozenUnavailable(o.target)) return 0L;
-		return o.target.getAttachedOrElse(kind == 0 ? PINS : kind == 1 ? BLOCKS : COUNTS, 0L);
+		return o.target.getAttachedOrElse(STATES.get(kind), 0L);
 	}
 
 	/** Authoritative (server-side) LOCKED lookup. Safe to call for any container. */
@@ -382,9 +379,8 @@ public final class PinStore {
 	public static boolean toggle(Container c, int idx, int mode, int value) {
 		Owner o = resolve(c, idx);
 		if (o == null || mode < 0 || mode > 2 || (mode != 0 && o.target instanceof Player) || inactive(o.target)) return false;
-		AttachmentType<?>[] types = {PINS, BLOCKS, COUNTS};
 		long bit = 1L << o.bit;
-		@SuppressWarnings("unchecked") AttachmentType<Long> own = (AttachmentType<Long>) types[mode];
+		AttachmentType<Long> own = STATES.get(mode);
 		long ownMask = o.target.getAttachedOrElse(own, 0L);
 		boolean wasOn = (ownMask & bit) != 0;
 		boolean turnOn = value == 0 ? !wasOn : value == 1; // 0 toggle, 1 set on, 2 set off
@@ -394,10 +390,8 @@ public final class PinStore {
 		if (turnOn && mode == 1 && !c.getItem(idx).isEmpty()) return false; // only an empty slot can be blocked (locking/freezing a filled one is fine)
 		o.target.setAttached(own, turnOn ? ownMask | bit : ownMask & ~bit);
 		if (turnOn) {
-			for (int i = 0; i < 3; i++) {
-				if (i == mode) continue;
-				@SuppressWarnings("unchecked") AttachmentType<Long> other = (AttachmentType<Long>) types[i];
-				o.target.setAttached(other, o.target.getAttachedOrElse(other, 0L) & ~bit);
+			for (AttachmentType<Long> other : STATES) {
+				if (other != own) o.target.setAttached(other, o.target.getAttachedOrElse(other, 0L) & ~bit);
 			}
 		}
 		markDirty();
@@ -413,15 +407,21 @@ public final class PinStore {
 
 	/** Block-entity-direct checks (used by the hopper-facing mixin). */
 	public static boolean isPinnedHolder(Object holder, int idx) {
-		return idx >= 0 && idx < 64 && SlotRules.enabled(ContainerKind.of(holder), 0) && holder instanceof AttachmentTarget t && bit(t, PINS, idx);
+		return holderMark(holder, idx, 0);
 	}
 
 	public static boolean isBlockedHolder(Object holder, int idx) {
-		return idx >= 0 && idx < 64 && SlotRules.enabled(ContainerKind.of(holder), 1) && holder instanceof AttachmentTarget t && bit(t, BLOCKS, idx);
+		return holderMark(holder, idx, 1);
 	}
 
 	public static boolean isFrozenHolder(Object holder, int idx) {
-		return idx >= 0 && idx < 64 && SlotRules.enabled(ContainerKind.of(holder), 2) && !frozenUnavailable(holder) && holder instanceof AttachmentTarget t && bit(t, COUNTS, idx);
+		return holderMark(holder, idx, 2) && !frozenUnavailable(holder);
+	}
+
+	/** Is this slot of a container marked with this state (and the state on for its kind)? Kinds the mod doesn't handle, such as a crafter marked by an older version, are ignored. */
+	private static boolean holderMark(Object holder, int idx, int mode) {
+		ContainerKind kind = ContainerKind.of(holder);
+		return kind != null && idx >= 0 && idx < 64 && SlotRules.enabled(kind, mode) && holder instanceof AttachmentTarget t && bit(t, STATES.get(mode), idx);
 	}
 
 	/** Hopper-facing rule for taking from a slot (shared by block entities and the hopper minecart). */

@@ -16,6 +16,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.level.block.entity.DropperBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
@@ -84,6 +85,19 @@ public class SlotControlRulesTests {
 		} finally {
 			SlotRules.reset();
 		}
+	}
+
+	/** Crafters are not handled any more: a lock an older version saved on one is ignored, so hoppers take from it as in vanilla. */
+	@GameTest(maxTicks = 20)
+	public void oldMarksOnACrafterAreIgnored(GameTestHelper h) {
+		h.setBlock(P, Blocks.CRAFTER);
+		CrafterBlockEntity crafter = h.getBlockEntity(P, CrafterBlockEntity.class);
+		crafter.setItem(0, new ItemStack(Items.STONE, 1));
+		crafter.setAttached(PinStore.PINS, 1L); // a lock on slot 0, as the old version stored it
+		h.assertTrue(ContainerKind.of(crafter) == null, "a crafter is not a handled kind");
+		h.assertFalse(PinStore.isPinnedHolder(crafter, 0), "the old lock is ignored");
+		h.assertTrue(PinStore.canTake(crafter, 0), "a hopper can take the last item, as in vanilla");
+		h.succeed();
 	}
 
 	/** A hopper with a locked slot sends the surplus to the container it faces first, and hoppers pulling from it can't take it meanwhile. */

@@ -43,38 +43,13 @@ public enum ContainerKind {
 	/** Whether switch {@code index} (SlotRules: lock, disable, freeze, redstone, output, swap, stack, keep, death, hold) exists for this kind. */
 	public boolean has(int index) {
 		return switch (index) {
-			case 0, 1, 2 -> supportsState(index);
-			case 3 -> hasComparatorRule();
-			case 4 -> hasOutputRule();
-			case 5 -> hasSwapRule();
-			case 6 -> hasStackRule();
-			case 7 -> hasKeepRule();
-			case 8 -> hasDeathRule();
-			default -> hasHoldRule();
+			case SlotRules.LOCK, SlotRules.DISABLE, SlotRules.FREEZE -> supportsState(index);
+			case SlotRules.REDSTONE -> hasComparatorRule();
+			case SlotRules.OUTPUT -> this == HOPPER; // locked slots output first
+			case SlotRules.SWAP -> this == SHELF; // locks travel with powered shelf swaps
+			case SlotRules.STACK -> this == CONTAINERS; // ONE switch for all containers with slots, so it sits on the entry that stands for them all
+			default -> this == PLAYER; // keep, death and hold: your own inventory
 		};
-	}
-
-	/** Whether the "locked slots keep their last item" switch exists for this kind (your own inventory). */
-	public boolean hasKeepRule() {
-		return this == PLAYER;
-	}
-
-	/** Whether the "locked slots keep all their items" switch exists for this kind (your own inventory). */
-	public boolean hasHoldRule() {
-		return this == PLAYER;
-	}
-
-	/** Whether the "locked items survive death" switch exists for this kind (your own inventory). */
-	public boolean hasDeathRule() {
-		return this == PLAYER;
-	}
-
-	/**
-	 * Whether the "fill unfinished stacks first" switch lives on this kind. It is ONE switch for all containers with slots, so it
-	 * sits on the CONTAINERS entry, which stands for them all (it is not a real container).
-	 */
-	public boolean hasStackRule() {
-		return this == CONTAINERS;
 	}
 
 	/** Whether items inserted into this kind of container are subject to "fill unfinished stacks first". */
@@ -82,29 +57,14 @@ public enum ContainerKind {
 		return this == CHEST || this == BARREL || this == HOPPER || this == DROPPER || this == DISPENSER || this == SHULKER_BOX;
 	}
 
-	/** Whether the "locks travel with powered shelf swaps" rule exists for this kind (shelves only). */
-	public boolean hasSwapRule() {
-		return this == SHELF;
-	}
-
 	/** Whether this kind has any of the three slot states (shelves have none: their marks only exist during swaps). */
 	public boolean hasAnyState() {
 		return supportsState(0) || supportsState(1) || supportsState(2);
 	}
 
-	/** Whether the "locked slots output first" rule exists for this kind (hoppers only). */
-	public boolean hasOutputRule() {
-		return this == HOPPER;
-	}
-
 	/** Whether the comparator rule exists for this kind (not for the player inventory, shelves or the CONTAINERS entry). */
 	public boolean hasComparatorRule() {
 		return !isGroup() && this != PLAYER;
-	}
-
-	public static ContainerKind byId(String id) {
-		for (ContainerKind k : values()) if (k.id.equals(id)) return k;
-		return null;
 	}
 
 	/** The kind of a container, a block entity / minecart that owns pins, or a player; null for anything else. */

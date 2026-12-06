@@ -34,7 +34,8 @@ public final class SlotRules {
 
 	private SlotRules() {}
 
-	private static boolean[][] defaults() {
+	/** The default switches, [kind][switch] (a fresh copy); the settings screen's "Reset all" uses it too. */
+	public static boolean[][] defaults() {
 		boolean[][] r = new boolean[ContainerKind.values().length][NAMES.length];
 		for (ContainerKind k : ContainerKind.values()) {
 			r[k.ordinal()][LOCK] = true;
@@ -42,14 +43,9 @@ public final class SlotRules {
 			r[k.ordinal()][FREEZE] = k.supportsState(FREEZE);
 			r[k.ordinal()][REDSTONE] = k == ContainerKind.DROPPER || k == ContainerKind.DISPENSER;
 			r[k.ordinal()][OUTPUT] = false; // hoppers: locked slots output first is opt-in
-			r[k.ordinal()][STACK] = k.hasStackRule(); // fill unfinished stacks first: on by default
+			r[k.ordinal()][STACK] = k.has(STACK); // fill unfinished stacks first: on by default
 		}
 		return r;
-	}
-
-	/** The default switches, [kind][switch] (a fresh copy), for the settings screen's "Reset all". */
-	public static boolean[][] defaultValues() {
-		return defaults();
 	}
 
 	/** Is the slot state (0 = locked, 1 = disabled, 2 = frozen) on for this kind? Unknown kinds are not restricted. */
@@ -151,24 +147,6 @@ public final class SlotRules {
 			if (k.has(index)) next[k.ordinal()][index] = value;
 		}
 		commit(next);
-	}
-
-	/** Shorthand for tests: the three slot states for every kind, comparator rule untouched. */
-	public static void set(boolean lockOn, boolean blockOn, boolean freezeOn) {
-		boolean[][] next = snapshot();
-		for (ContainerKind k : ContainerKind.values()) {
-			next[k.ordinal()][LOCK] = lockOn;
-			if (k.supportsState(DISABLE)) next[k.ordinal()][DISABLE] = blockOn;
-			if (k.supportsState(FREEZE)) next[k.ordinal()][FREEZE] = freezeOn;
-		}
-		commit(next);
-	}
-
-	/** Shorthand for tests and the old single switch: as above, and the comparator rule for droppers and dispensers only. */
-	public static void set(boolean lockOn, boolean blockOn, boolean freezeOn, boolean dropperDispenserRedstone) {
-		set(lockOn, blockOn, freezeOn);
-		set(ContainerKind.DROPPER, REDSTONE, dropperDispenserRedstone);
-		set(ContainerKind.DISPENSER, REDSTONE, dropperDispenserRedstone);
 	}
 
 	private static void commit(boolean[][] next) {
